@@ -265,3 +265,5 @@
   .admin-row-actions { grid-column: 3; grid-row: 1 / span 2; flex-direction: column; }
   .buyers-table { min-width: 620px; }
 }
+
+.orders-table{min-width:980px}.orders-table td{vertical-align:top;white-space:normal}.orders-table td:nth-child(2){min-width:145px}.orders-table td:nth-child(3){min-width:180px}.orders-table td:nth-child(4){min-width:190px}.order-meta{display:block;margin-top:5px;color:var(--muted);font-size:9px;line-height:1.5}.order-item-list{display:grid;gap:6px}.order-status{display:inline-block;padding:6px 8px;background:#e8ecdf;color:#4d5944;font-size:9px;white-space:nowrap}

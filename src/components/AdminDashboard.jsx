@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowDown, Box, LogOut, Pencil, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
+import { ArrowDown, Box, ClipboardList, LogOut, Pencil, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
 import { categories, photo } from '../data/products.js';
 import { apiRequest } from '../lib/api.js';
 
@@ -10,6 +10,8 @@ export default function AdminDashboard({ user, onLogout }) {
   const [products, setProducts] = useState([]);
   const [buyers, setBuyers] = useState([]);
   const [buyersLoaded, setBuyersLoaded] = useState(false);
+  const [orders, setOrders] = useState([]);
+  const [ordersLoaded, setOrdersLoaded] = useState(false);
   const [draft, setDraft] = useState(emptyProduct);
   const [editingId, setEditingId] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -28,6 +30,12 @@ export default function AdminDashboard({ user, onLogout }) {
     setBuyersLoaded(true);
   }, []);
 
+  const loadOrders = useCallback(async () => {
+    const result = await apiRequest('/admin/orders');
+    setOrders(result);
+    setOrdersLoaded(true);
+  }, []);
+
   useEffect(() => {
     loadProducts()
       .catch(requestError => setError(requestError.message))
@@ -39,12 +47,23 @@ export default function AdminDashboard({ user, onLogout }) {
   }, [loadBuyers]);
 
   useEffect(() => {
-    if (view !== 'buyers') return;
+    loadOrders().catch(requestError => setError(requestError.message));
+  }, [loadOrders]);
+
+  useEffect(() => {
+    if (view === 'buyers') {
+      setLoading(true);
+      loadBuyers()
+        .catch(requestError => setError(requestError.message))
+        .finally(() => setLoading(false));
+      return;
+    }
+    if (view !== 'orders') return;
     setLoading(true);
-    loadBuyers()
+    loadOrders()
       .catch(requestError => setError(requestError.message))
       .finally(() => setLoading(false));
-  }, [view, loadBuyers]);
+  }, [view, loadBuyers, loadOrders]);
 
   const updateDraft = event => setDraft(current => ({ ...current, [event.target.name]: event.target.value }));
 
@@ -106,7 +125,8 @@ export default function AdminDashboard({ user, onLogout }) {
     setError('');
     try {
       if (view === 'products') await loadProducts();
-      else await loadBuyers();
+      else if (view === 'buyers') await loadBuyers();
+      else await loadOrders();
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -120,10 +140,11 @@ export default function AdminDashboard({ user, onLogout }) {
       <div className="admin-account"><div><span className="eyebrow">STORE ADMIN</span><strong>{user.name}</strong></div><button onClick={onLogout}><LogOut size={15}/> Sign out</button></div>
     </header>
     <section className="admin-content">
-      <div className="admin-title-row"><div><span className="eyebrow"><span className="dot"/> CONTROL ROOM</span><h1>Good morning, {user.name.split(' ')[0]}.</h1><p>Manage your pieces and see who’s been browsing.</p></div><button className="admin-refresh" onClick={refresh} aria-label="Refresh current view"><RefreshCw size={15}/> Refresh</button></div>
+      <div className="admin-title-row"><div><span className="eyebrow"><span className="dot"/> CONTROL ROOM</span><h1>Good morning, {user.name.split(' ')[0]}.</h1><p>Manage your catalog, buyer activity, and orders.</p></div><button className="admin-refresh" onClick={refresh} aria-label="Refresh current view"><RefreshCw size={15}/> Refresh</button></div>
       <nav className="admin-tabs" aria-label="Admin sections">
         <button className={view === 'products' ? 'active' : ''} onClick={() => {setView('products');setError('');setNotice('')}}><Box size={16}/> Products <span>{products.length}</span></button>
         <button className={view === 'buyers' ? 'active' : ''} onClick={() => {setView('buyers');setError('');setNotice('')}}><Users size={16}/> Buyer visits <span>{buyersLoaded ? buyers.length : '…'}</span></button>
+        <button className={view === 'orders' ? 'active' : ''} onClick={() => {setView('orders');setError('');setNotice('')}}><ClipboardList size={16}/> Orders <span>{ordersLoaded ? orders.length : '…'}</span></button>
       </nav>
       {error && <p className="admin-alert error" role="alert">{error}</p>}
       {notice && <p className="admin-alert success" role="status">{notice}</p>}
@@ -147,6 +168,16 @@ export default function AdminDashboard({ user, onLogout }) {
 
       {view === 'buyers' && <section className="admin-card buyers-card"><div className="admin-card-heading"><div><span className="eyebrow">REGISTERED BUYERS</span><h2>Recent store visits <small>({buyersLoaded ? buyers.length : '…'})</small></h2><p>Only signed-in buyers are counted. No IP addresses are collected.</p></div><ArrowDown className="buyers-sort-icon" size={17}/></div>
         {loading ? <div className="admin-empty">Loading buyer visits…</div> : buyers.length === 0 ? <div className="admin-empty">No registered buyers have visited the storefront yet.</div> : <div className="buyers-table-wrap"><table className="buyers-table"><thead><tr><th>Buyer</th><th>Email</th><th>Visits</th><th>Last visited</th></tr></thead><tbody>{buyers.map(buyer => <tr key={buyer.id}><td>{buyer.name}</td><td>{buyer.email}</td><td>{buyer.visit_count}</td><td>{new Date(buyer.last_visited_at).toLocaleString()}</td></tr>)}</tbody></table></div>}
+      </section>}
+      {view === 'orders' && <section className="admin-card buyers-card orders-card"><div className="admin-card-heading"><div><span className="eyebrow">BUYER ORDERS</span><h2>All orders <small>({ordersLoaded ? orders.length : '…'})</small></h2><p>Orders placed by normal buyer accounts. Checkout payments are simulated.</p></div><ClipboardList className="buyers-sort-icon" size={17}/></div>
+        {loading ? <div className="admin-empty">Loading orders…</div> : orders.length === 0 ? <div className="admin-empty">No buyer orders have been placed yet.</div> : <div className="buyers-table-wrap"><table className="buyers-table orders-table"><thead><tr><th>Order</th><th>Buyer account</th><th>Items</th><th>Ship to</th><th>Total</th><th>Payment</th></tr></thead><tbody>{orders.map(order => <tr key={order.id}>
+          <td><strong>#{order.id}</strong><span className="order-meta">{new Date(order.created_at).toLocaleString()}</span></td>
+          <td><strong>{order.buyer_name}</strong><span className="order-meta">{order.buyer_email}</span></td>
+          <td><div className="order-item-list">{order.items.map((item, index) => <span key={`${order.id}-${index}`}>{item.name} × {item.quantity} · ${Number(item.unit_price).toFixed(2)}</span>)}</div></td>
+          <td><strong>{order.customer_name}</strong><span className="order-meta">{order.customer_email}</span><span className="order-meta">{order.shipping_address}, {order.city} {order.postal_code}</span></td>
+          <td><strong>${Number(order.total).toFixed(2)}</strong></td>
+          <td><span className="order-status">Demo successful</span></td>
+        </tr>)}</tbody></table></div>}
       </section>}
       <p className="admin-footnote"><ShieldNote/> Admin changes are checked by the server. Buyer visit history is recorded when a verified buyer opens the storefront.</p>
     </section>
