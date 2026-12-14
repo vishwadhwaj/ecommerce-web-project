@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Heart, Pencil, Plus, ShieldCheck, ShoppingBag, Star, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, Check, Heart, Pencil, Plus, RotateCcw, ShieldCheck, ShoppingBag, Star, X } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { photo } from '../data/products.js';
 import RatingStars from './RatingStars.jsx';
@@ -16,6 +16,8 @@ export default function ProfileModal({ user, products, favorites, onToggleFavori
   const [reviewDraft, setReviewDraft] = useState({ rating: 5, comment: '' });
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewError, setReviewError] = useState('');
+  const [returnBusyId, setReturnBusyId] = useState(null);
+  const [returnError, setReturnError] = useState(null);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -52,9 +54,33 @@ export default function ProfileModal({ user, products, favorites, onToggleFavori
     setOrdersError('');
   };
 
+  useEffect(() => {
+    if (mode !== 'view' || section !== 'orders') return undefined;
+    const refreshOrderStatuses = () => {
+      apiRequest('/orders').then(result => setOrders(result.orders)).catch(() => {});
+    };
+    const interval = window.setInterval(refreshOrderStatuses, 10000);
+    return () => window.clearInterval(interval);
+  }, [mode, section]);
+
   const addFavoriteToBag = product => {
     onAddToCart(product);
     setNotice(`${product.name} added to your bag.`);
+  };
+
+  const requestOrderReturn = async order => {
+    setReturnBusyId(order.id);
+    setReturnError(null);
+    setOrdersError('');
+    try {
+      const result = await apiRequest(`/orders/${order.id}/return-request`, { method: 'POST', body: '{}' });
+      setOrders(current => current.map(item => item.id === order.id ? { ...item, return_request: result.return_request } : item));
+      setNotice(`Your return request for order #${order.id} was sent to the admin.`);
+    } catch (requestError) {
+      setReturnError({ orderId: order.id, message: requestError.message });
+    } finally {
+      setReturnBusyId(null);
+    }
   };
 
   const editOrderReview = order => {
@@ -181,6 +207,12 @@ export default function ProfileModal({ user, products, favorites, onToggleFavori
           <header><div><strong>Order #{order.id}</strong><span>{new Date(order.created_at).toLocaleString()}</span></div><span className="profile-order-status">Demo successful</span></header>
           <div className="profile-order-items">{order.items.map((item, index) => <div key={`${order.id}-${index}`}><span>{item.name} × {item.quantity}</span><span>${Number(item.unit_price * item.quantity).toFixed(2)}</span></div>)}</div>
           <footer><span>Delivering to {order.customer_name}, {order.city}</span><strong>Total ${Number(order.total).toFixed(2)}</strong></footer>
+          <div className="order-return-section">
+            {order.return_request?.status === 'confirmed' ? <div className="order-return-status confirmed"><RotateCcw size={13}/><span>Return confirmed{order.return_request.confirmed_at ? ` · ${new Date(order.return_request.confirmed_at).toLocaleDateString()}` : ''}</span></div>
+              : order.return_request?.status === 'requested' ? <div className="order-return-status requested"><RotateCcw size={13}/><span>Return requested · awaiting admin approval</span></div>
+                : <button className="order-return-link" type="button" onClick={() => requestOrderReturn(order)} disabled={returnBusyId === order.id}><RotateCcw size={13}/>{returnBusyId === order.id ? 'Sending request…' : 'Request a return'} <ArrowRight size={13}/></button>}
+            {returnError?.orderId === order.id && <p className="profile-message error" role="alert">{returnError.message}</p>}
+          </div>
           {editingReviewId === order.id ? <form className="order-review-form" onSubmit={event => saveOrderReview(event, order)}>
             <div className="order-review-form-heading"><span>{order.review ? 'Update your review' : 'Review this order'}</span><span>{reviewDraft.rating} / 5</span></div>
             <div className="order-review-picker" role="radiogroup" aria-label="Order rating out of 5">
