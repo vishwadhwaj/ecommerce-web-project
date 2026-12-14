@@ -284,6 +284,108 @@ app.post('/api/auth/login', rateLimit('login', 10, 15 * 60_000), async (req, res
 
 app.get('/api/auth/me', authRequired, (req, res) => res.json({ user: publicUser(req.user) }));
 
+app.put('/api/auth/profile', authRequired, rateLimit('profile-update', 8, 15 * 60_000), async (req, res) => {
+  if (req.user.role !== 'buyer') return res.status(403).json({ error: 'Only buyer accounts can edit this profile.' });
+  const name = String(req.body.name || '').trim();
+  const email = normalizeEmail(req.body.email);
+  if (name.length < 2 || name.length > 100) return res.status(400).json({ error: 'Enter a name between 2 and 100 characters.' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+
+  if (email === req.user.email) {
+    db.prepare('DELETE FROM pending_email_changes WHERE user_id = ?').run(req.user.id);
+    db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, req.user.id);
+    return res.json({ user: publicUser(db.prepare('SELECT id, name, email, role FROM users WHERE id = ?').get(req.user.id)) });
+  }
+
+  const existingUser = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+  if (existingUser && existingUser.id !== req.user.id) return res.status(409).json({ error: 'An account already uses that email address.' });
+  const existingRequest = db.prepare('SELECT * FROM pending_email_changes WHERE user_id = ?').get(req.user.id);
+  const otherPending = db.prepare('SELECT user_id FROM pending_email_changes WHERE email = ?').get(email);
+  if (otherPending && otherPending.user_id !== req.user.id) return res.status(409).json({ error: 'That email address is already awaiting verification.' });
+  if (existingRequest && Date.now() - existingRequest.sent_at < 60_000) {
+    return res.status(429).json({ error: 'Please wait one minute before requesting another verification code.' });
+  }
+  if (!mailer) return res.status(503).json({ error: 'Email verification is not configured. Contact the store administrator.' });
+
+  const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+  const sentAt = Date.now();
+  db.prepare(`INSERT INTO pending_email_changes (user_id, email, name, code_hash, expires_at, attempts, sent_at)
+    VALUES (?, ?, ?, ?, ?, 0, ?)
+    ON CONFLICT(user_id) DO UPDATE SET email = excluded.email, name = excluded.name,
+      code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0, sent_at = excluded.sent_at`)
+    .run(req.user.id, email, name, otpDigest(email, code), sentAt + 10 * 60_000, sentAt);
+  try {
+    await mailer.sendMail({
+      from: process.env.SMTP_FROM,
+      to: email,
+      subject: 'Verify your new Morrow email',
+      text: `Your Morrow email change code is ${code}. It expires in 10 minutes. If you did not request it, you can ignore this email.`,
+      html: `<div style="font-family:Arial,sans-serif;color:#252722;max-width:480px;margin:auto;padding:28px"><p style="letter-spacing:3px;color:#606b55;font-size:12px">MORROW</p><h1 style="font-weight:400">Verify your new email</h1><p>Enter this code to update the email on your account:</p><p style="font-size:32px;letter-spacing:8px;font-weight:600">${code}</p><p style="color:#777">The code expires in 10 minutes. If you did not request it, ignore this message.</p></div>`,
+    });
+  } catch (error) {
+    db.prepare('DELETE FROM pending_email_changes WHERE user_id = ?').run(req.user.id);
+    return res.status(error.status || 503).json({ error: 'Could not send the verification email. Please try again later.' });
+  }
+  res.status(202).json({ emailChangePending: true, email, message: `A verification code was sent to ${email}.` });
+});
+
+app.post('/api/auth/profile/resend-code', authRequired, rateLimit('profile-resend', 5, 15 * 60_000), async (req, res) => {
+  if (req.user.role !== 'buyer') return res.status(403).json({ error: 'Only buyer accounts can edit this profile.' });
+  const pending = db.prepare('SELECT * FROM pending_email_changes WHERE user_id = ?').get(req.user.id);
+  if (!pending) return res.status(400).json({ error: 'There is no email change waiting for verification.' });
+  if (Date.now() - pending.sent_at < 60_000) return res.status(429).json({ error: 'Please wait one minute before requesting another verification code.' });
+  if (!mailer) return res.status(503).json({ error: 'Email verification is not configured. Contact the store administrator.' });
+
+  const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+  const sentAt = Date.now();
+  db.prepare(`UPDATE pending_email_changes SET code_hash = ?, expires_at = ?, attempts = 0, sent_at = ? WHERE user_id = ?`)
+    .run(otpDigest(pending.email, code), sentAt + 10 * 60_000, sentAt, req.user.id);
+  try {
+    await mailer.sendMail({
+      from: process.env.SMTP_FROM,
+      to: pending.email,
+      subject: 'Your Morrow email change code',
+      text: `Your Morrow email change code is ${code}. It expires in 10 minutes.`,
+      html: `<div style="font-family:Arial,sans-serif;color:#252722;max-width:480px;margin:auto;padding:28px"><p style="letter-spacing:3px;color:#606b55;font-size:12px">MORROW</p><h1 style="font-weight:400">Verify your new email</h1><p>Enter this code to update the email on your account:</p><p style="font-size:32px;letter-spacing:8px;font-weight:600">${code}</p><p style="color:#777">The code expires in 10 minutes.</p></div>`,
+    });
+  } catch (error) {
+    db.prepare('DELETE FROM pending_email_changes WHERE user_id = ?').run(req.user.id);
+    return res.status(error.status || 503).json({ error: 'Could not send the verification email. Please try again later.' });
+  }
+  res.json({ message: `A new verification code was sent to ${pending.email}.` });
+});
+
+app.post('/api/auth/profile/verify-email', authRequired, rateLimit('profile-verify', 12, 15 * 60_000), (req, res) => {
+  if (req.user.role !== 'buyer') return res.status(403).json({ error: 'Only buyer accounts can edit this profile.' });
+  const code = String(req.body.code || '').trim();
+  const pending = db.prepare('SELECT * FROM pending_email_changes WHERE user_id = ?').get(req.user.id);
+  if (!pending || pending.expires_at < Date.now()) {
+    db.prepare('DELETE FROM pending_email_changes WHERE user_id = ?').run(req.user.id);
+    return res.status(400).json({ error: 'That verification code has expired. Request a new one.' });
+  }
+  if (!/^\d{6}$/.test(code)) return res.status(400).json({ error: 'Enter the six-digit code from your email.' });
+  const actual = Buffer.from(otpDigest(pending.email, code), 'hex');
+  const expected = Buffer.from(pending.code_hash, 'hex');
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+    if (pending.attempts >= 4) db.prepare('DELETE FROM pending_email_changes WHERE user_id = ?').run(req.user.id);
+    else db.prepare('UPDATE pending_email_changes SET attempts = attempts + 1 WHERE user_id = ?').run(req.user.id);
+    return res.status(400).json({ error: 'That code is not correct.' });
+  }
+
+  const existingUser = db.prepare('SELECT id FROM users WHERE email = ?').get(pending.email);
+  if (existingUser && existingUser.id !== req.user.id) return res.status(409).json({ error: 'An account already uses that email address.' });
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare('UPDATE users SET name = ?, email = ?, email_verified = 1 WHERE id = ?').run(pending.name, pending.email, req.user.id);
+    db.prepare('DELETE FROM pending_email_changes WHERE user_id = ?').run(req.user.id);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  res.json({ user: publicUser(db.prepare('SELECT id, name, email, role FROM users WHERE id = ?').get(req.user.id)) });
+});
+
 app.post('/api/auth/logout', (req, res) => {
   const token = readCookie(req, 'morrow_session');
   if (token) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(token));
@@ -299,6 +401,43 @@ app.post('/api/visits', authRequired, (req, res) => {
     }
   }
   res.status(201).json({ ok: true });
+});
+
+app.get('/api/orders', authRequired, (req, res) => {
+  if (req.user.role !== 'buyer') return res.status(403).json({ error: 'Only buyer accounts can view buyer order history.' });
+  const rows = db.prepare(`
+    SELECT o.id, o.customer_name, o.customer_email, o.shipping_address, o.city, o.postal_code,
+      o.total_cents, o.payment_status, o.created_at,
+      i.product_name, i.unit_price_cents, i.quantity
+    FROM orders o LEFT JOIN order_items i ON i.order_id = o.id
+    WHERE o.user_id = ?
+    ORDER BY o.created_at DESC, o.id DESC, i.id ASC
+  `).all(req.user.id);
+  const orders = new Map();
+  for (const row of rows) {
+    let order = orders.get(row.id);
+    if (!order) {
+      order = {
+        id: row.id,
+        customer_name: row.customer_name,
+        customer_email: row.customer_email,
+        shipping_address: row.shipping_address,
+        city: row.city,
+        postal_code: row.postal_code,
+        total: row.total_cents / 100,
+        payment_status: row.payment_status,
+        created_at: row.created_at,
+        items: [],
+      };
+      orders.set(row.id, order);
+    }
+    if (row.product_name) order.items.push({
+      name: row.product_name,
+      unit_price: row.unit_price_cents / 100,
+      quantity: row.quantity,
+    });
+  }
+  res.json({ orders: [...orders.values()] });
 });
 
 app.post('/api/orders', authRequired, (req, res) => {
