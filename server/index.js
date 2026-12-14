@@ -881,7 +881,7 @@ if (isProduction) {
   app.get(/.*/, (req, res) => res.sendFile(path.join(distPath, 'index.html')));
 }
 
-const port = Number(process.env.API_PORT || 3001);
+const port = Number(process.env.PORT || process.env.API_PORT || 3001);
 app.listen(port, () => {
   console.log(`Morrow API listening on http://localhost:${port}`);
   if (!mailer) console.warn('SMTP is not configured. Email registration will remain disabled until SMTP values are added to .env.');
