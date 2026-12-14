@@ -1,0 +1,21 @@
+.shipping-progress {
+  margin: 16px 0;
+}
+
+.shipping-progress p {
+  margin: 0 0 8px;
+  color: var(--green);
+  font-size: 10px;
+}
+
+.shipping-track {
+  height: 3px;
+  background: var(--line);
+}
+
+.shipping-track span {
+  display: block;
+  height: 100%;
+  background: var(--green);
+  transition: width 0.3s ease;
+}
