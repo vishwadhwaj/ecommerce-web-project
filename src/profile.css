@@ -164,13 +164,14 @@
 .profile-orders-empty p { margin: 0; font: 10px 'DM Sans',sans-serif; }
 .profile-orders-empty button { margin-top: 7px; }
 
-.order-return-section { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+.order-item-return { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 9px; border-top: 1px dashed var(--line); padding-top: 8px; }
 .order-return-link { display: inline-flex; align-items: center; gap: 6px; border: 0; border-bottom: 1px solid var(--green); padding: 0 0 3px; background: transparent; color: var(--green); font-size: 9px; text-decoration: none; cursor: pointer; }
 .order-return-link[aria-disabled="true"] { cursor: wait; opacity: .6; }
 .order-return-status { display: inline-flex; align-items: center; gap: 6px; font-size: 9px; }
 .order-return-status.requested { color: #876b3f; }
 .order-return-status.confirmed { color: #4d5944; }
-.order-return-section>.profile-message { flex-basis: 100%; margin: 3px 0 0; }
+.order-return-status.cancelled { color: #85493c; }
+.order-item-return>.profile-message { flex-basis: 100%; margin: 3px 0 0; }
 
 @media (max-width: 520px) {
   .profile-tabs { gap: 14px; }

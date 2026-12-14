@@ -272,6 +272,11 @@
 .return-status { display: inline-block; padding: 6px 8px; font-size: 9px; white-space: nowrap; }
 .return-status.requested { background: #f2eddf; color: #80683f; }
 .return-status.confirmed { background: #e8ecdf; color: #4d5944; }
+.return-status.cancelled { background: #f4e8e4; color: #85493c; }
 .return-approve { border: 0; padding: 8px 10px; background: var(--green); color: white; font-size: 9px; cursor: pointer; white-space: nowrap; }
 .return-approve:disabled { cursor: wait; opacity: .6; }
+.return-cancel { border: 1px solid #d8c5bd; padding: 7px 9px; background: transparent; color: #85493c; font-size: 9px; cursor: pointer; white-space: nowrap; }
+.return-cancel:disabled { cursor: wait; opacity: .6; }
+.return-actions,.admin-order-return { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.admin-order-item { display: grid; gap: 6px; }
 .return-complete-label { color: var(--green); font-size: 9px; }

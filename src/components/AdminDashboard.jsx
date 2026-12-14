@@ -155,16 +155,41 @@ export default function AdminDashboard({ user, onLogout }) {
     }
   };
 
-  const approveReturn = async orderId => {
-    setReturnBusyId(orderId);
+  const approveReturn = async (returnId, orderId, productName) => {
+    setReturnBusyId(returnId);
     setError('');
     setNotice('');
     try {
-      const result = await apiRequest(`/admin/returns/${orderId}/approve`, { method: 'POST', body: '{}' });
-      setReturns(current => current.map(item => item.id === orderId
+      const result = await apiRequest(`/admin/returns/${returnId}/approve`, { method: 'POST', body: '{}' });
+      setReturns(current => current.map(item => item.id === returnId
         ? { ...item, ...result.return_request }
         : item));
-      setNotice(`Return for order #${orderId} is confirmed.`);
+      setOrders(current => current.map(order => ({
+        ...order,
+        items: order.items.map(item => item.id === returnId ? { ...item, return_request: result.return_request } : item),
+      })));
+      setNotice(`Return for ${productName} on order #${orderId} is confirmed.`);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setReturnBusyId(null);
+    }
+  };
+
+  const cancelReturn = async (returnId, orderId, productName) => {
+    setReturnBusyId(returnId);
+    setError('');
+    setNotice('');
+    try {
+      const result = await apiRequest(`/admin/returns/${returnId}/cancel`, { method: 'POST', body: '{}' });
+      setReturns(current => current.map(item => item.id === returnId
+        ? { ...item, ...result.return_request }
+        : item));
+      setOrders(current => current.map(order => ({
+        ...order,
+        items: order.items.map(item => item.id === returnId ? { ...item, return_request: result.return_request } : item),
+      })));
+      setNotice(`Return request for ${productName} on order #${orderId} was cancelled.`);
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -212,20 +237,25 @@ export default function AdminDashboard({ user, onLogout }) {
         {loading ? <div className="admin-empty">Loading orders…</div> : orders.length === 0 ? <div className="admin-empty">No buyer orders have been placed yet.</div> : <div className="buyers-table-wrap"><table className="buyers-table orders-table"><thead><tr><th>Order</th><th>Buyer account</th><th>Items</th><th>Ship to</th><th>Total</th><th>Payment</th></tr></thead><tbody>{orders.map(order => <tr key={order.id}>
           <td><strong>#{order.id}</strong><span className="order-meta">{new Date(order.created_at).toLocaleString()}</span></td>
           <td><strong>{order.buyer_name}</strong><span className="order-meta">{order.buyer_email}</span></td>
-          <td><div className="order-item-list">{order.items.map((item, index) => <span key={`${order.id}-${index}`}>{item.name} × {item.quantity} · ${Number(item.unit_price).toFixed(2)}</span>)}</div></td>
+          <td><div className="order-item-list">{order.items.map(item => <div className="admin-order-item" key={item.id}>
+            <span>{item.name} × {item.quantity} · ${Number(item.unit_price).toFixed(2)}</span>
+            {item.return_request?.status === 'requested' ? <div className="admin-order-return"><span className="return-status requested">Return requested</span><button className="return-cancel" onClick={() => cancelReturn(item.id, order.id, item.name)} disabled={returnBusyId === item.id}>{returnBusyId === item.id ? 'Cancelling…' : 'Cancel request'}</button></div>
+              : item.return_request?.status === 'confirmed' ? <span className="return-status confirmed">Return confirmed</span>
+                : item.return_request?.status === 'cancelled' ? <span className="return-status cancelled">Request cancelled</span> : null}
+          </div>)}</div></td>
           <td><strong>{order.customer_name}</strong><span className="order-meta">{order.customer_email}</span><span className="order-meta">{order.shipping_address}, {order.city} {order.postal_code}</span></td>
           <td><strong>${Number(order.total).toFixed(2)}</strong></td>
           <td><span className="order-status">Demo successful</span></td>
         </tr>)}</tbody></table></div>}
       </section>}
       {view === 'returns' && <section className="admin-card buyers-card orders-card"><div className="admin-card-heading"><div><span className="eyebrow">RETURN MANAGEMENT</span><h2>Return requests <small>({returns.filter(item => item.status === 'requested').length} pending)</small></h2><p>Review buyer requests and confirm approved returns. Confirmed status appears in the buyer’s order history.</p></div><RotateCcw className="buyers-sort-icon" size={17}/></div>
-        {loading ? <div className="admin-empty">Loading return requests…</div> : returns.length === 0 ? <div className="admin-empty">No return requests have been submitted.</div> : <div className="buyers-table-wrap"><table className="buyers-table orders-table returns-table"><thead><tr><th>Order</th><th>Buyer account</th><th>Items</th><th>Requested</th><th>Status</th><th>Action</th></tr></thead><tbody>{returns.map(request => <tr key={request.id}>
-          <td><strong>#{request.id}</strong><span className="order-meta">Placed {new Date(request.created_at).toLocaleDateString()}</span></td>
+        {loading ? <div className="admin-empty">Loading return requests…</div> : returns.length === 0 ? <div className="admin-empty">No return requests have been submitted.</div> : <div className="buyers-table-wrap"><table className="buyers-table orders-table returns-table"><thead><tr><th>Order</th><th>Buyer account</th><th>Product</th><th>Requested</th><th>Status</th><th>Action</th></tr></thead><tbody>{returns.map(request => <tr key={request.id}>
+          <td><strong>#{request.order_id}</strong><span className="order-meta">Placed {new Date(request.created_at).toLocaleDateString()}</span></td>
           <td><strong>{request.buyer_name}</strong><span className="order-meta">{request.buyer_email}</span></td>
-          <td><div className="order-item-list">{request.items.map((item, index) => <span key={`${request.id}-${index}`}>{item.name} × {item.quantity}</span>)}</div></td>
+          <td>{request.product_name} × {request.quantity}</td>
           <td>{new Date(request.requested_at).toLocaleString()}</td>
-          <td><span className={`return-status ${request.status === 'confirmed' ? 'confirmed' : 'requested'}`}>{request.status === 'confirmed' ? 'Return confirmed' : 'Pending approval'}</span>{request.confirmed_at && <span className="order-meta">Confirmed {new Date(request.confirmed_at).toLocaleString()}</span>}</td>
-          <td>{request.status === 'requested' ? <button className="return-approve" onClick={() => approveReturn(request.id)} disabled={returnBusyId === request.id}>{returnBusyId === request.id ? 'Approving…' : 'Approve return'}</button> : <span className="return-complete-label">Approved</span>}</td>
+          <td><span className={`return-status ${request.status}`}>{request.status === 'confirmed' ? 'Return confirmed' : request.status === 'cancelled' ? 'Request cancelled' : 'Pending approval'}</span>{request.confirmed_at && <span className="order-meta">Confirmed {new Date(request.confirmed_at).toLocaleString()}</span>}{request.cancelled_at && <span className="order-meta">Cancelled {new Date(request.cancelled_at).toLocaleString()}</span>}</td>
+          <td>{request.status === 'requested' ? <div className="return-actions"><button className="return-approve" onClick={() => approveReturn(request.id, request.order_id, request.product_name)} disabled={returnBusyId === request.id}>{returnBusyId === request.id ? 'Working…' : 'Approve return'}</button><button className="return-cancel" onClick={() => cancelReturn(request.id, request.order_id, request.product_name)} disabled={returnBusyId === request.id}>Cancel request</button></div> : <span className="return-complete-label">{request.status === 'confirmed' ? 'Approved' : 'Cancelled'}</span>}</td>
         </tr>)}</tbody></table></div>}
       </section>}
       <p className="admin-footnote"><ShieldNote/> Admin changes are checked by the server. Buyer visit history is recorded when a verified buyer opens the storefront.</p>

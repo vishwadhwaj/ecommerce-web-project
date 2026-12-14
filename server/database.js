@@ -105,12 +105,44 @@ db.exec(`
     requested_at TEXT NOT NULL,
     confirmed_at TEXT
   );
+  CREATE TABLE IF NOT EXISTS order_item_returns (
+    order_item_id INTEGER PRIMARY KEY REFERENCES order_items(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested', 'confirmed', 'cancelled')),
+    requested_at TEXT NOT NULL,
+    confirmed_at TEXT,
+    cancelled_at TEXT
+  );
 `);
+
+const itemReturnSchema = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'order_item_returns'").get();
+if (itemReturnSchema && !itemReturnSchema.sql.includes("'cancelled'")) {
+  db.exec(`
+    BEGIN IMMEDIATE;
+    CREATE TABLE order_item_returns_rebuilt (
+      order_item_id INTEGER PRIMARY KEY REFERENCES order_items(id) ON DELETE CASCADE,
+      status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested', 'confirmed', 'cancelled')),
+      requested_at TEXT NOT NULL,
+      confirmed_at TEXT,
+      cancelled_at TEXT
+    );
+    INSERT INTO order_item_returns_rebuilt (order_item_id, status, requested_at, confirmed_at)
+      SELECT order_item_id, status, requested_at, confirmed_at FROM order_item_returns;
+    DROP TABLE order_item_returns;
+    ALTER TABLE order_item_returns_rebuilt RENAME TO order_item_returns;
+    COMMIT;
+  `);
+}
 
 db.exec(`
   INSERT OR IGNORE INTO order_item_reviews (order_item_id, rating, comment, created_at, updated_at)
   SELECT i.id, r.rating, r.comment, r.created_at, r.updated_at
   FROM order_reviews r
+  JOIN order_items i ON i.order_id = r.order_id
+`);
+db.exec(`
+  INSERT OR IGNORE INTO order_item_returns (order_item_id, status, requested_at, confirmed_at)
+  SELECT i.id, r.status, r.requested_at, r.confirmed_at
+  FROM order_returns r
   JOIN order_items i ON i.order_id = r.order_id
 `);
 

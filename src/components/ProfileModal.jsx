@@ -16,7 +16,7 @@ export default function ProfileModal({ user, products, favorites, onToggleFavori
   const [reviewDraft, setReviewDraft] = useState({ rating: 5, comment: '' });
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewError, setReviewError] = useState('');
-  const [returnBusyId, setReturnBusyId] = useState(null);
+  const [returnBusyItemId, setReturnBusyItemId] = useState(null);
   const [returnError, setReturnError] = useState(null);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -68,18 +68,20 @@ export default function ProfileModal({ user, products, favorites, onToggleFavori
     setNotice(`${product.name} added to your bag.`);
   };
 
-  const requestOrderReturn = async order => {
-    setReturnBusyId(order.id);
+  const requestProductReturn = async (order, item) => {
+    setReturnBusyItemId(item.id);
     setReturnError(null);
     setOrdersError('');
     try {
-      const result = await apiRequest(`/orders/${order.id}/return-request`, { method: 'POST', body: '{}' });
-      setOrders(current => current.map(item => item.id === order.id ? { ...item, return_request: result.return_request } : item));
-      setNotice(`Your return request for order #${order.id} was sent to the admin.`);
+      const result = await apiRequest(`/orders/${order.id}/items/${item.id}/return-request`, { method: 'POST', body: '{}' });
+      setOrders(current => current.map(currentOrder => currentOrder.id === order.id
+        ? { ...currentOrder, items: currentOrder.items.map(currentItem => currentItem.id === item.id ? { ...currentItem, return_request: result.return_request } : currentItem) }
+        : currentOrder));
+      setNotice(`Your return request for ${item.name} was sent to the admin.`);
     } catch (requestError) {
-      setReturnError({ orderId: order.id, message: requestError.message });
+      setReturnError({ itemId: item.id, message: requestError.message });
     } finally {
-      setReturnBusyId(null);
+      setReturnBusyItemId(null);
     }
   };
 
@@ -222,14 +224,17 @@ export default function ProfileModal({ user, products, favorites, onToggleFavori
               <p>“{item.review.comment}”</p>
               <button className="profile-review-edit" type="button" onClick={() => editOrderItemReview(item)}>Edit review for {item.name}</button>
             </div> : <button className="profile-review-start" type="button" onClick={() => editOrderItemReview(item)}>Rate and comment on {item.name}</button>}
+            <div className="order-item-return" id={`order-item-return-${item.id}`}>
+              {item.return_request?.status === 'confirmed' ? <div className="order-return-status confirmed"><RotateCcw size={12}/><span>Return confirmed{item.return_request.confirmed_at ? ` · ${new Date(item.return_request.confirmed_at).toLocaleDateString()}` : ''}</span></div>
+                : item.return_request?.status === 'requested' ? <div className="order-return-status requested"><RotateCcw size={12}/><span>Return requested · awaiting admin approval</span></div>
+                  : <>
+                    {item.return_request?.status === 'cancelled' && <div className="order-return-status cancelled"><RotateCcw size={12}/><span>Return request cancelled{item.return_request.cancelled_at ? ` · ${new Date(item.return_request.cancelled_at).toLocaleDateString()}` : ''}</span></div>}
+                    <a className="order-return-link" href={`#order-item-return-${item.id}`} aria-disabled={returnBusyItemId === item.id} onClick={event => {event.preventDefault();if (returnBusyItemId !== item.id) requestProductReturn(order, item)}}><RotateCcw size={12}/>{returnBusyItemId === item.id ? 'Sending return request…' : item.return_request?.status === 'cancelled' ? 'Request return again' : `Return ${item.name}`} <ArrowRight size={12}/></a>
+                  </>}
+              {returnError?.itemId === item.id && <p className="profile-message error" role="alert">{returnError.message}</p>}
+            </div>
           </div>)}</div>
           <footer><span>Delivering to {order.customer_name}, {order.city}</span><strong>Total ${Number(order.total).toFixed(2)}</strong></footer>
-          <div className="order-return-section" id={`order-return-${order.id}`}>
-            {order.return_request?.status === 'confirmed' ? <div className="order-return-status confirmed"><RotateCcw size={13}/><span>Return confirmed{order.return_request.confirmed_at ? ` · ${new Date(order.return_request.confirmed_at).toLocaleDateString()}` : ''}</span></div>
-              : order.return_request?.status === 'requested' ? <div className="order-return-status requested"><RotateCcw size={13}/><span>Return requested · awaiting admin approval</span></div>
-                : <a className="order-return-link" href={`#order-return-${order.id}`} aria-disabled={returnBusyId === order.id} onClick={event => {event.preventDefault();if (returnBusyId !== order.id) requestOrderReturn(order)}}><RotateCcw size={13}/>{returnBusyId === order.id ? 'Sending request…' : 'Request a return'} <ArrowRight size={13}/></a>}
-            {returnError?.orderId === order.id && <p className="profile-message error" role="alert">{returnError.message}</p>}
-          </div>
         </article>)}</div>}
       </section>}
 
