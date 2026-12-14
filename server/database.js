@@ -60,6 +60,9 @@ if (productCount === 0) {
   }
 }
 
+db.prepare(`UPDATE products SET image = ? WHERE name = ? AND image = ?`)
+  .run('photo-1793078479671-0ac8c7a6ff70', 'Ribbed Glass Carafe', 'photo-1513558161293-cdaf765edfd7');
+
 export function publicUser(user) {
   return { id: user.id, name: user.name, email: user.email, role: user.role };
 }
