@@ -24,6 +24,8 @@ function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [toast, setToast] = useState('');
+  const searchTerm = query.trim();
+  const isSearchResults = searchTerm.length > 0;
 
   useEffect(() => {
     window.localStorage.setItem('morrow-cart', JSON.stringify(cart));
@@ -77,28 +79,28 @@ function App() {
     {searchOpen && <div className="search-bar"><Search size={18}/><input autoFocus aria-label="Search products" placeholder="Search thoughtful things..." value={query} onChange={e => {setQuery(e.target.value); document.getElementById('shop')?.scrollIntoView({behavior:'smooth'})}}/><button className="icon-btn" aria-label="Clear search" onClick={() => {setSearchOpen(false); setQuery('')}}><X size={18}/></button></div>}
 
     <main id="top">
-      <section className="hero">
+      {!isSearchResults && <section className="hero">
         <img className="hero-image" src={photo('photo-1616486338812-3dadae4b4ace', 1800)} alt="Sunlit, thoughtfully arranged living room" />
         <div className="hero-overlay"></div>
         <div className="hero-copy"><div className="eyebrow light"><span className="dot"></span> OBJECTS FOR SLOWER DAYS</div><h1>A little more<br/><em>intentional.</em></h1><p>Everyday things, made thoughtfully.<br/>Chosen to be lived with and loved for longer.</p><a className="button button-light" href="#shop">Explore the collection <ArrowRight size={16}/></a></div>
         <div className="hero-note"><span>01 / 03</span><span>THE EVERYDAY EDIT</span><ArrowDown size={15}/></div>
-      </section>
+      </section>}
 
-      <section className="intro" id="story"><div className="eyebrow"><span className="dot"></span> LESS, BUT BETTER</div><p>We believe the things we keep close should make everyday feel a little more <em>considered.</em></p><a href="#shop">A note from us <ArrowUpRight size={15}/></a></section>
+      {!isSearchResults && <section className="intro" id="story"><div className="eyebrow"><span className="dot"></span> LESS, BUT BETTER</div><p>We believe the things we keep close should make everyday feel a little more <em>considered.</em></p><a href="#shop">A note from us <ArrowUpRight size={15}/></a></section>}
 
-      <section className="shop" id="shop">
-        <div className="section-heading"><div><div className="eyebrow"><span className="dot"></span> THE MORROW EDIT</div><h2>Good things, <em>every day.</em></h2></div><p>Useful, beautiful, and made to stay.<br/>Meet your new everyday favourites.</p></div>
-        <div className="toolbar"><div className="category-list">{categories.map(c => <button key={c} className={category === c ? 'active' : ''} aria-pressed={category === c} onClick={() => setCategory(c)}>{c}</button>)}</div><label className="sort-control"><SlidersHorizontal size={14}/><span>Sort</span><select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort products"><option>Featured</option><option>Price: low to high</option><option>Price: high to low</option></select><ChevronDown size={13}/></label></div>
+      <section className={`shop ${isSearchResults ? 'search-mode' : ''}`} id="shop">
+        <div className="section-heading"><div><div className="eyebrow"><span className="dot"></span>{isSearchResults ? 'SEARCH RESULTS' : 'THE MORROW EDIT'}</div><h2>{isSearchResults ? <>Results for <em>“{searchTerm}”</em></> : <>Good things, <em>every day.</em></>}</h2></div>{!isSearchResults && <p>Useful, beautiful, and made to stay.<br/>Meet your new everyday favourites.</p>}</div>
+        <div className="toolbar">{!isSearchResults && <div className="category-list">{categories.map(c => <button key={c} className={category === c ? 'active' : ''} aria-pressed={category === c} onClick={() => setCategory(c)}>{c}</button>)}</div>}<label className="sort-control"><SlidersHorizontal size={14}/><span>Sort</span><select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort products"><option>Featured</option><option>Price: low to high</option><option>Price: high to low</option></select><ChevronDown size={13}/></label></div>
         <p className="result-count" aria-live="polite">{visible.length} {visible.length === 1 ? 'piece' : 'pieces'}</p>
         <div className="product-grid">{visible.map((product, index) => <ProductCard key={product.id} product={product} index={index} isFavorite={favorites.includes(product.id)} onToggleFavorite={toggleFavorite} onAddToCart={addToCart} />)}</div>
         {visible.length === 0 && <div className="empty-results"><p>No pieces found. Try another search.</p>{query && <button onClick={() => setQuery('')}>Clear search</button>}</div>}
         <a className="text-link" href="#shop">Discover all pieces <ArrowRight size={15}/></a>
       </section>
 
-      <section className="quote-banner"><img src={photo('photo-1600210492486-724fe5c67fb0', 1600)} alt="Warm, natural materials in a quiet home"/><div><span className="eyebrow light">A NOTE ON MAKING</span><p>“Buy less. Choose well.<br/><em>Make it last.”</em></p><span className="quote-credit">— VIVIENNE WESTWOOD</span></div></section>
-      <section className="newsletter"><div className="eyebrow"><span className="dot"></span> A LITTLE LETTER</div><h2>Good things, <em>occasionally.</em></h2><p>Notes on living well, new arrivals, and the odd thing we love.</p><form onSubmit={e => {e.preventDefault(); setToast('You’re on the list. See you soon!'); e.currentTarget.reset(); setTimeout(() => setToast(''), 2600)}}><input type="email" placeholder="Your email address" required aria-label="Email address"/><button aria-label="Subscribe"><ArrowRight size={18}/></button></form><span className="fine-print">By signing up, you agree to receive the occasional note from us.</span></section>
+      {!isSearchResults && <><section className="quote-banner"><img src={photo('photo-1600210492486-724fe5c67fb0', 1600)} alt="Warm, natural materials in a quiet home"/><div><span className="eyebrow light">A NOTE ON MAKING</span><p>“Buy less. Choose well.<br/><em>Make it last.”</em></p><span className="quote-credit">— VIVIENNE WESTWOOD</span></div></section>
+      <section className="newsletter"><div className="eyebrow"><span className="dot"></span> A LITTLE LETTER</div><h2>Good things, <em>occasionally.</em></h2><p>Notes on living well, new arrivals, and the odd thing we love.</p><form onSubmit={e => {e.preventDefault(); setToast('You’re on the list. See you soon!'); e.currentTarget.reset(); setTimeout(() => setToast(''), 2600)}}><input type="email" placeholder="Your email address" required aria-label="Email address"/><button aria-label="Subscribe"><ArrowRight size={18}/></button></form><span className="fine-print">By signing up, you agree to receive the occasional note from us.</span></section></>}
     </main>
-    <footer><a className="wordmark footer-mark" href="#top">morrow<span>®</span></a><span>Thoughtful things for everyday living.</span><span>© 2025 Morrow Studio</span></footer>
+    {!isSearchResults && <footer><a className="wordmark footer-mark" href="#top">morrow<span>®</span></a><span>Thoughtful things for everyday living.</span><span>© 2025 Morrow Studio</span></footer>}
 
     {cartOpen && <div className="drawer-backdrop" onClick={e => {if(e.target === e.currentTarget) setCartOpen(false)}}><aside className="cart-drawer"><div className="drawer-head"><div><span className="eyebrow">YOUR BAG</span><h2>A few good things <span>({cartCount})</span></h2></div><button className="icon-btn" onClick={() => setCartOpen(false)} aria-label="Close bag"><X size={20}/></button></div>{cart.length === 0 ? <div className="cart-empty"><ShoppingBag size={26}/><p>Your bag is waiting for something lovely.</p><button onClick={() => setCartOpen(false)}>Keep browsing <ArrowRight size={15}/></button></div> : <><div className="cart-items">{cart.map(item => <div className="cart-item" key={item.id}><img src={photo(item.image, 200)} alt=""/><div className="cart-item-info"><h3>{item.name}</h3><span>{item.color}</span><div className="quantity"><button onClick={() => changeQty(item.id, -1)} aria-label="Decrease quantity"><Minus size={13}/></button><span>{item.qty}</span><button onClick={() => changeQty(item.id, 1)} aria-label="Increase quantity"><Plus size={13}/></button></div></div><strong>${item.price * item.qty}</strong></div>)}</div><div className="cart-summary"><div><span>Subtotal</span><strong>${subtotal}</strong></div><div className="shipping-progress"><p>{shippingMessage}</p><div className="shipping-track" role="progressbar" aria-label="Progress toward complimentary shipping" aria-valuemin="0" aria-valuemax="75" aria-valuenow={Math.min(subtotal, 75)}><span style={{ width: `${shippingProgress}%` }} /></div></div><p>Shipping and taxes calculated at checkout.</p><button className="checkout" onClick={startCheckout}>Continue to checkout <ArrowRight size={16}/></button><span className="secure"><Check size={13}/> Thoughtfully packed, always.</span></div></>}</aside></div>}
     {checkoutOpen && <CheckoutModal total={subtotal} onClose={() => setCheckoutOpen(false)} onComplete={() => setCart([])} />}

@@ -5,6 +5,11 @@
   font-size: 9px;
 }
 
+.shop.search-mode {
+  min-height: calc(100vh - 111px);
+  padding-top: 48px;
+}
+
 .empty-results button {
   border: 0;
   border-bottom: 1px solid currentColor;
