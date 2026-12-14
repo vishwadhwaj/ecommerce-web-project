@@ -12,7 +12,7 @@ export default function ProfileModal({ user, products, favorites, onToggleFavori
   const [orders, setOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState('');
-  const [editingReviewId, setEditingReviewId] = useState(null);
+  const [editingReviewItemId, setEditingReviewItemId] = useState(null);
   const [reviewDraft, setReviewDraft] = useState({ rating: 5, comment: '' });
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewError, setReviewError] = useState('');
@@ -83,25 +83,27 @@ export default function ProfileModal({ user, products, favorites, onToggleFavori
     }
   };
 
-  const editOrderReview = order => {
-    setReviewDraft({ rating: order.review?.rating || 5, comment: order.review?.comment || '' });
+  const editOrderItemReview = item => {
+    setReviewDraft({ rating: item.review?.rating || 5, comment: item.review?.comment || '' });
     setReviewError('');
-    setEditingReviewId(order.id);
+    setEditingReviewItemId(item.id);
   };
 
-  const saveOrderReview = async (event, order) => {
+  const saveOrderItemReview = async (event, order, item) => {
     event.preventDefault();
     setReviewBusy(true);
     setReviewError('');
     setOrdersError('');
     try {
-      const result = await apiRequest(`/orders/${order.id}/review`, {
+      const result = await apiRequest(`/orders/${order.id}/items/${item.id}/review`, {
         method: 'PUT',
         body: JSON.stringify(reviewDraft),
       });
-      setOrders(current => current.map(item => item.id === order.id ? { ...item, review: result.review } : item));
-      setEditingReviewId(null);
-      setNotice('Your review was saved and appears on the products in this order.');
+      setOrders(current => current.map(currentOrder => currentOrder.id === order.id
+        ? { ...currentOrder, items: currentOrder.items.map(currentItem => currentItem.id === item.id ? { ...currentItem, review: result.review } : currentItem) }
+        : currentOrder));
+      setEditingReviewItemId(null);
+      setNotice(`Your review for ${item.name} was saved and appears on that product.`);
       try {
         onProductsUpdate(await apiRequest('/products'));
       } catch {
@@ -205,27 +207,29 @@ export default function ProfileModal({ user, products, favorites, onToggleFavori
         {ordersError && <p className="profile-message error" role="alert">{ordersError}</p>}
         {ordersLoading ? <p className="profile-orders-empty">Loading your orders…</p> : ordersError ? null : orders.length === 0 ? <div className="profile-orders-empty"><ShoppingBag size={22}/><h3>No orders yet</h3><p>Completed purchases will appear here.</p><button className="profile-secondary" onClick={onClose}>Continue shopping</button></div> : <div className="profile-order-list">{orders.map(order => <article className="profile-order-card" key={order.id}>
           <header><div><strong>Order #{order.id}</strong><span>{new Date(order.created_at).toLocaleString()}</span></div><span className="profile-order-status">Demo successful</span></header>
-          <div className="profile-order-items">{order.items.map((item, index) => <div key={`${order.id}-${index}`}><span>{item.name} × {item.quantity}</span><span>${Number(item.unit_price * item.quantity).toFixed(2)}</span></div>)}</div>
+          <div className="profile-order-items">{order.items.map(item => <div className="profile-order-item" key={item.id}>
+            <div className="profile-order-item-heading"><span>{item.name} × {item.quantity}</span><span>${Number(item.unit_price * item.quantity).toFixed(2)}</span></div>
+            {editingReviewItemId === item.id ? <form className="order-review-form" onSubmit={event => saveOrderItemReview(event, order, item)}>
+              <div className="order-review-form-heading"><span>{item.review ? `Update review for ${item.name}` : `Rate and review ${item.name}`}</span><span>{reviewDraft.rating} / 5</span></div>
+              <div className="order-review-picker" role="radiogroup" aria-label={`Rating for ${item.name}, out of 5`}>
+                {[1, 2, 3, 4, 5].map(rating => <button key={rating} type="button" role="radio" aria-checked={reviewDraft.rating === rating} aria-label={`${rating} ${rating === 1 ? 'star' : 'stars'}`} onClick={() => setReviewDraft(current => ({ ...current, rating }))}><Star size={19} fill={reviewDraft.rating >= rating ? 'currentColor' : 'none'}/></button>)}
+              </div>
+              <label>Comment<textarea value={reviewDraft.comment} onChange={event => setReviewDraft(current => ({ ...current, comment: event.target.value }))} required maxLength="1000" placeholder={`What did you think of the ${item.name}?`}/></label>
+              <div className="order-review-form-footer"><span>{reviewDraft.comment.length}/1000</span><div><button className="profile-review-cancel" type="button" onClick={() => {setEditingReviewItemId(null);setReviewError('')}}>Cancel</button><button className="profile-review-save" type="submit" disabled={reviewBusy || !reviewDraft.comment.trim()}>{reviewBusy ? 'Saving…' : 'Save review'} <Check size={13}/></button></div></div>
+              {reviewError && <p className="profile-message error" role="alert">{reviewError}</p>}
+            </form> : item.review ? <div className="order-review-display">
+              <div className="order-review-display-heading"><strong>Your review</strong><RatingStars rating={item.review.rating} size={12}/><span>{item.review.rating}/5</span></div>
+              <p>“{item.review.comment}”</p>
+              <button className="profile-review-edit" type="button" onClick={() => editOrderItemReview(item)}>Edit review for {item.name}</button>
+            </div> : <button className="profile-review-start" type="button" onClick={() => editOrderItemReview(item)}>Rate and comment on {item.name}</button>}
+          </div>)}</div>
           <footer><span>Delivering to {order.customer_name}, {order.city}</span><strong>Total ${Number(order.total).toFixed(2)}</strong></footer>
-          <div className="order-return-section">
+          <div className="order-return-section" id={`order-return-${order.id}`}>
             {order.return_request?.status === 'confirmed' ? <div className="order-return-status confirmed"><RotateCcw size={13}/><span>Return confirmed{order.return_request.confirmed_at ? ` · ${new Date(order.return_request.confirmed_at).toLocaleDateString()}` : ''}</span></div>
               : order.return_request?.status === 'requested' ? <div className="order-return-status requested"><RotateCcw size={13}/><span>Return requested · awaiting admin approval</span></div>
-                : <button className="order-return-link" type="button" onClick={() => requestOrderReturn(order)} disabled={returnBusyId === order.id}><RotateCcw size={13}/>{returnBusyId === order.id ? 'Sending request…' : 'Request a return'} <ArrowRight size={13}/></button>}
+                : <a className="order-return-link" href={`#order-return-${order.id}`} aria-disabled={returnBusyId === order.id} onClick={event => {event.preventDefault();if (returnBusyId !== order.id) requestOrderReturn(order)}}><RotateCcw size={13}/>{returnBusyId === order.id ? 'Sending request…' : 'Request a return'} <ArrowRight size={13}/></a>}
             {returnError?.orderId === order.id && <p className="profile-message error" role="alert">{returnError.message}</p>}
           </div>
-          {editingReviewId === order.id ? <form className="order-review-form" onSubmit={event => saveOrderReview(event, order)}>
-            <div className="order-review-form-heading"><span>{order.review ? 'Update your review' : 'Review this order'}</span><span>{reviewDraft.rating} / 5</span></div>
-            <div className="order-review-picker" role="radiogroup" aria-label="Order rating out of 5">
-              {[1, 2, 3, 4, 5].map(rating => <button key={rating} type="button" role="radio" aria-checked={reviewDraft.rating === rating} aria-label={`${rating} ${rating === 1 ? 'star' : 'stars'}`} onClick={() => setReviewDraft(current => ({ ...current, rating }))}><Star size={19} fill={reviewDraft.rating >= rating ? 'currentColor' : 'none'}/></button>)}
-            </div>
-            <label>Comment<textarea value={reviewDraft.comment} onChange={event => setReviewDraft(current => ({ ...current, comment: event.target.value }))} required maxLength="1000" placeholder="What did you think of the products in this order?"/></label>
-            <div className="order-review-form-footer"><span>{reviewDraft.comment.length}/1000</span><div><button className="profile-review-cancel" type="button" onClick={() => {setEditingReviewId(null);setReviewError('')}}>Cancel</button><button className="profile-review-save" type="submit" disabled={reviewBusy || !reviewDraft.comment.trim()}>{reviewBusy ? 'Saving…' : 'Save review'} <Check size={13}/></button></div></div>
-            {reviewError && <p className="profile-message error" role="alert">{reviewError}</p>}
-          </form> : order.review ? <div className="order-review-display">
-            <div className="order-review-display-heading"><strong>Your review</strong><RatingStars rating={order.review.rating} size={12}/><span>{order.review.rating}/5</span></div>
-            <p>“{order.review.comment}”</p>
-            <button className="profile-review-edit" type="button" onClick={() => editOrderReview(order)}>Edit review</button>
-          </div> : <button className="profile-review-start" type="button" onClick={() => editOrderReview(order)}>Rate and comment on this order</button>}
         </article>)}</div>}
       </section>}
 
