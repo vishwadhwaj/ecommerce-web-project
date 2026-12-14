@@ -32,7 +32,11 @@ function App() {
   }, [favorites]);
 
   const visible = useMemo(() => {
-    let list = products.filter(p => (category === 'All pieces' || p.category === category) && p.name.toLowerCase().includes(query.toLowerCase()));
+    const term = query.trim().toLowerCase();
+    let list = products.filter(p =>
+      (category === 'All pieces' || p.category === category) &&
+      [p.name, p.category, p.color].some(value => value.toLowerCase().includes(term))
+    );
     if (sort === 'Price: low to high') list = [...list].sort((a,b) => a.price-b.price);
     if (sort === 'Price: high to low') list = [...list].sort((a,b) => b.price-a.price);
     return list;
