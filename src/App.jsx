@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, Menu, Minus, Plus, Search, ShoppingBag, SlidersHorizontal, X } from 'lucide-react';
-import { categories, photo } from './data/products.js';
+import { categories, photo, products as starterProducts } from './data/products.js';
 import ProductCard from './components/ProductCard.jsx';
 import CheckoutModal from './components/CheckoutModal.jsx';
 import { apiRequest } from './lib/api.js';
@@ -19,7 +19,7 @@ function App({ user, onLogout }) {
   const favoritesStorageKey = `morrow-favorites-${user.id}`;
   const [category, setCategory] = useState('All pieces');
   const [sort, setSort] = useState('Featured');
-  const [products, setProducts] = useState([]);
+  const [products, setProducts] = useState(starterProducts);
   const [cart, setCart] = useState(() => readStored(cartStorageKey, []));
   const [favorites, setFavorites] = useState(() => readStored(favoritesStorageKey, []));
   const [cartOpen, setCartOpen] = useState(false);
@@ -41,7 +41,9 @@ function App({ user, onLogout }) {
   }, [favorites, favoritesStorageKey]);
 
   useEffect(() => {
-    apiRequest('/products').then(setProducts).catch(error => setToast(error.message));
+    apiRequest('/products')
+      .then(setProducts)
+      .catch(error => setToast(`${error.message} Showing sample products.`));
   }, []);
 
   useEffect(() => {
