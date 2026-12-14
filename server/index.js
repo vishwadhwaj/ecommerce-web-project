@@ -348,15 +348,15 @@ app.delete('/api/admin/products/:id', authRequired, adminRequired, (req, res) =>
   res.status(204).end();
 });
 
-app.get('/api/admin/users', authRequired, adminRequired, (req, res) => {
-  const users = db.prepare(`
-    SELECT u.id, u.name, u.email, u.role, u.email_verified, u.created_at,
-      COUNT(v.id) AS visit_count, MAX(v.visited_at) AS last_visited_at
-    FROM users u LEFT JOIN buyer_visits v ON v.user_id = u.id
+app.get('/api/admin/buyers', authRequired, adminRequired, (req, res) => {
+  const buyers = db.prepare(`
+    SELECT u.id, u.name, u.email, COUNT(v.id) AS visit_count, MAX(v.visited_at) AS last_visited_at
+    FROM users u JOIN buyer_visits v ON v.user_id = u.id
+    WHERE u.role = 'buyer'
     GROUP BY u.id
-    ORDER BY u.created_at DESC
+    ORDER BY last_visited_at DESC
   `).all();
-  res.json(users);
+  res.json(buyers);
 });
 
 const apiErrorHandler = (error, req, res, next) => {
