@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, Menu, Minus, Plus, Search, ShoppingBag, SlidersHorizontal, X } from 'lucide-react';
-import { categories, photo, products } from './data/products.js';
+import { categories, photo } from './data/products.js';
 import ProductCard from './components/ProductCard.jsx';
 import CheckoutModal from './components/CheckoutModal.jsx';
+import { apiRequest } from './lib/api.js';
 
 function readStored(key, fallback) {
   try {
@@ -13,27 +14,41 @@ function readStored(key, fallback) {
   }
 }
 
-function App() {
+function App({ user, onLogout }) {
+  const cartStorageKey = `morrow-cart-${user.id}`;
+  const favoritesStorageKey = `morrow-favorites-${user.id}`;
   const [category, setCategory] = useState('All pieces');
   const [sort, setSort] = useState('Featured');
-  const [cart, setCart] = useState(() => readStored('morrow-cart', []));
-  const [favorites, setFavorites] = useState(() => readStored('morrow-favorites', []));
+  const [products, setProducts] = useState([]);
+  const [cart, setCart] = useState(() => readStored(cartStorageKey, []));
+  const [favorites, setFavorites] = useState(() => readStored(favoritesStorageKey, []));
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [toast, setToast] = useState('');
+  const visitLogged = useRef(false);
   const searchTerm = query.trim();
   const isSearchResults = searchTerm.length > 0;
 
   useEffect(() => {
-    window.localStorage.setItem('morrow-cart', JSON.stringify(cart));
-  }, [cart]);
+    window.localStorage.setItem(cartStorageKey, JSON.stringify(cart));
+  }, [cart, cartStorageKey]);
 
   useEffect(() => {
-    window.localStorage.setItem('morrow-favorites', JSON.stringify(favorites));
-  }, [favorites]);
+    window.localStorage.setItem(favoritesStorageKey, JSON.stringify(favorites));
+  }, [favorites, favoritesStorageKey]);
+
+  useEffect(() => {
+    apiRequest('/products').then(setProducts).catch(error => setToast(error.message));
+  }, []);
+
+  useEffect(() => {
+    if (user?.role !== 'buyer' || visitLogged.current) return;
+    visitLogged.current = true;
+    apiRequest('/visits', { method: 'POST', body: '{}' }).catch(() => {});
+  }, [user]);
 
   useEffect(() => {
     const closeOverlays = event => {
@@ -74,7 +89,7 @@ function App() {
       <button className="icon-btn mobile-menu" aria-label="Open menu" onClick={() => setMobileOpen(!mobileOpen)}><Menu size={21}/></button>
       <nav className={`nav ${mobileOpen ? 'nav-open' : ''}`}><a href="#shop" onClick={() => {setCategory('All pieces'); setMobileOpen(false)}}>Shop all</a><a href="#shop" onClick={() => {setCategory('Home'); setMobileOpen(false)}}>Home</a><a href="#shop" onClick={() => {setCategory('Textiles'); setMobileOpen(false)}}>Textiles</a><a href="#story" onClick={() => setMobileOpen(false)}>Our story</a></nav>
       <a className="wordmark" href="#top">morrow<span>®</span></a>
-      <div className="header-actions"><button className="icon-btn search-toggle" aria-label="Search" onClick={() => setSearchOpen(!searchOpen)}><Search size={19}/></button><button className="bag-button" onClick={() => setCartOpen(true)}>Bag <span>({cartCount})</span><ShoppingBag size={18}/></button></div>
+      <div className="header-actions"><span className="header-user">Hi, {user.name.split(' ')[0]}</span><button className="signout-button" onClick={onLogout}>Sign out</button><button className="icon-btn search-toggle" aria-label="Search" onClick={() => setSearchOpen(!searchOpen)}><Search size={19}/></button><button className="bag-button" onClick={() => setCartOpen(true)}>Bag <span>({cartCount})</span><ShoppingBag size={18}/></button></div>
     </header>
     {searchOpen && <div className="search-bar"><Search size={18}/><input autoFocus aria-label="Search products" placeholder="Search thoughtful things..." value={query} onChange={e => {setQuery(e.target.value); document.getElementById('shop')?.scrollIntoView({behavior:'smooth'})}}/><button className="icon-btn" aria-label="Clear search" onClick={() => {setSearchOpen(false); setQuery('')}}><X size={18}/></button></div>}
 

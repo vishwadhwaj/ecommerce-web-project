@@ -9,5 +9,7 @@ export const products = [
 
 export const categories = ['All pieces', 'Home', 'Textiles', 'Accessories'];
 
-export const photo = (id, width = 700) =>
-  `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${width}&q=85`;
+export const photo = (id, width = 700) => {
+  if (String(id).startsWith('http')) return id;
+  return `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${width}&q=85`;
+};
