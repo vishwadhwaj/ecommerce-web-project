@@ -26,6 +26,8 @@ function App({ user, onLogout, onUserUpdate }) {
   const cartStorageKey = `morrow-cart-${user.id}`;
   const favoritesStorageKey = `morrow-favorites-${user.id}`;
   const [category, setCategory] = useState('All pieces');
+  const [offerIndex, setOfferIndex] = useState(0);
+  const [offerPaused, setOfferPaused] = useState(false);
   const [sort, setSort] = useState('Featured');
   const [products, setProducts] = useState(starterProducts);
   const [cart, setCart] = useState(() => readStored(cartStorageKey, []));
@@ -97,6 +99,50 @@ function App({ user, onLogout, onUserUpdate }) {
     if (sort === 'Price: high to low') list = [...list].sort((a,b) => b.price-a.price);
     return list;
   }, [category, sort, query, products]);
+  const offerSlides = useMemo(() => {
+    if (products.length === 0) return [];
+    const shippingProduct = products.reduce((best, product) => Number(product.price) > Number(best.price) ? product : best, products[0]);
+    const underForty = products.filter(product => Number(product.price) <= 40);
+    const affordableProduct = underForty[0] || products.reduce((best, product) => Number(product.price) < Number(best.price) ? product : best, products[0]);
+    const newProduct = products.find(product => String(product.tag || '').toLowerCase() === 'new') || products[1] || products[0];
+    const qualifiesForShipping = Number(shippingProduct.price) >= 75;
+    const hasNewArrival = String(newProduct.tag || '').toLowerCase() === 'new';
+
+    return [
+      {
+        label: qualifiesForShipping ? 'COMPLIMENTARY SHIPPING' : 'A LITTLE EXTRA',
+        title: qualifiesForShipping ? 'A favorite that ships on us.' : 'A little extra for your next order.',
+        copy: qualifiesForShipping
+          ? `${shippingProduct.name} already qualifies for complimentary shipping. It’s one less thing to think about.`
+          : 'Enjoy complimentary shipping when your order reaches $75.',
+        product: shippingProduct,
+      },
+      {
+        label: Number(affordableProduct.price) <= 40 ? 'A THOUGHTFUL FIND UNDER $40' : 'THE EVERYDAY EDIT',
+        title: 'Small rituals, lovely things.',
+        copy: Number(affordableProduct.price) <= 40
+          ? `${affordableProduct.name} is a considered little favorite at $${Number(affordableProduct.price).toFixed(2)}.`
+          : `Meet ${affordableProduct.name}, one of our everyday favorites.`,
+        product: affordableProduct,
+      },
+      {
+        label: hasNewArrival ? 'JUST ARRIVED' : String(newProduct.tag || 'FEATURED PIECE').toUpperCase(),
+        title: hasNewArrival ? 'A fresh find for the everyday.' : 'Made to become a favorite.',
+        copy: `${newProduct.name} brings a little more intention to the everyday.`,
+        product: newProduct,
+      },
+    ];
+  }, [products]);
+  const activeOffer = offerSlides[offerIndex];
+
+  useEffect(() => {
+    if (isSearchResults || offerPaused || offerSlides.length < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const timer = window.setInterval(() => {
+      setOfferIndex(index => (index + 1) % offerSlides.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [isSearchResults, offerPaused, offerSlides.length]);
+
   const cartCount = cart.reduce((n, item) => n + item.qty, 0);
   const subtotal = cart.reduce((n, item) => n + item.price * item.qty, 0);
   const shippingProgress = Math.min((subtotal / 75) * 100, 100);
@@ -107,6 +153,12 @@ function App({ user, onLogout, onUserUpdate }) {
   const changeQty = (id, delta) => setCart(items => items.map(i => i.id === id ? {...i, qty: i.qty + delta} : i).filter(i => i.qty > 0));
   const toggleFavorite = id => setFavorites(f => f.includes(id) ? f.filter(x => x !== id) : [...f, id]);
   const startCheckout = () => { setCartOpen(false); setCheckoutOpen(true); };
+  const browseOffer = product => {
+    setCategory(product.category);
+    setQuery('');
+    setSearchOpen(false);
+    document.getElementById('shop')?.scrollIntoView({ behavior: 'smooth' });
+  };
   const completeOrder = async customer => {
     const result = await apiRequest('/orders', {
       method: 'POST',
@@ -137,6 +189,18 @@ function App({ user, onLogout, onUserUpdate }) {
         <div className="hero-overlay"></div>
         <div className="hero-copy"><div className="eyebrow light"><span className="dot"></span> OBJECTS FOR SLOWER DAYS</div><h1>A little more<br/><em>intentional.</em></h1><p>Everyday things, made thoughtfully.<br/>Chosen to be lived with and loved for longer.</p><a className="button button-light" href="#shop">Explore the collection <ArrowRight size={16}/></a></div>
         <div className="hero-note"><span>01 / 03</span><span>THE EVERYDAY EDIT</span><ArrowDown size={15}/></div>
+      </section>}
+
+      {!isSearchResults && activeOffer && <section className="offer-carousel" aria-label="Featured product offers" onMouseEnter={() => setOfferPaused(true)} onMouseLeave={() => setOfferPaused(false)} onFocus={() => setOfferPaused(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOfferPaused(false); }}>
+        <div className="offer-carousel-heading">
+          <div><span className="eyebrow"><span className="dot"/> A LITTLE SOMETHING EXTRA</span><h2>Good things, <em>good offers.</em></h2></div>
+          <div className="offer-controls"><button onClick={() => setOfferIndex(index => (index - 1 + offerSlides.length) % offerSlides.length)} aria-label="Previous offer"><ChevronLeft size={17}/></button><span aria-live="polite">{offerIndex + 1} / {offerSlides.length}</span><button onClick={() => setOfferIndex(index => (index + 1) % offerSlides.length)} aria-label="Next offer"><ChevronRight size={17}/></button></div>
+        </div>
+        <article className="offer-slide" aria-roledescription="slide" aria-label={`Offer ${offerIndex + 1} of ${offerSlides.length}`}>
+          <div className="offer-copy"><span className="offer-label">{activeOffer.label}</span><h3>{activeOffer.title}</h3><p>{activeOffer.copy}</p><button className="offer-cta" onClick={() => browseOffer(activeOffer.product)}>Explore {activeOffer.product.name} <ArrowRight size={15}/></button></div>
+          <div className="offer-product"><img src={photo(activeOffer.product.image, 900)} alt={activeOffer.product.name}/><div className="offer-product-caption"><span>{activeOffer.product.category} · {activeOffer.product.color}</span><strong>{activeOffer.product.name}</strong><b>${Number(activeOffer.product.price).toFixed(2)}</b></div></div>
+        </article>
+        <div className="offer-dots" role="group" aria-label="Choose an offer">{offerSlides.map((slide, index) => <button key={`${slide.label}-${index}`} className={index === offerIndex ? 'active' : ''} aria-label={`Show offer ${index + 1}`} aria-pressed={index === offerIndex} onClick={() => setOfferIndex(index)}/>)}</div>
       </section>}
 
       {!isSearchResults && <section className="intro" id="story"><div className="eyebrow"><span className="dot"></span> LESS, BUT BETTER</div><p>We believe the things we keep close should make everyday feel a little more <em>considered.</em></p><a href="#shop">A note from us <ArrowUpRight size={15}/></a></section>}
