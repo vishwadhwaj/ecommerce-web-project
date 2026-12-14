@@ -113,7 +113,7 @@ export default function AuthGate() {
 
   if (checkingSession) return <main className="auth-loading"><span className="auth-loader"/>Preparing your Morrow account…</main>;
   if (user?.role === 'admin') return <AdminDashboard user={user} onLogout={signOut} />;
-  if (user) return <App user={user} onLogout={signOut} />;
+  if (user) return <App user={user} onLogout={signOut} onUserUpdate={setUser} />;
 
   return <main className="auth-page">
     <div className="auth-decoration"><span className="auth-decoration-label">MORROW / EVERYDAY OBJECTS</span><div><span>A little more</span><em>intentional.</em></div><p>Thoughtful things for a slower kind of living.</p><span className="auth-decoration-foot">LESS, BUT BETTER — SINCE 2025</span></div>

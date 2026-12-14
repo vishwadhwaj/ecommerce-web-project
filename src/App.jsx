@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, Home, LayoutGrid, Menu, Minus, Plus, Search, Shirt, ShoppingBag, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, Home, LayoutGrid, Menu, Minus, Plus, Search, Shirt, ShoppingBag, SlidersHorizontal, UserRound, X } from 'lucide-react';
 import { categories, photo, products as starterProducts } from './data/products.js';
 import ProductCard from './components/ProductCard.jsx';
 import CheckoutModal from './components/CheckoutModal.jsx';
+import ProfileModal from './components/ProfileModal.jsx';
 import { apiRequest } from './lib/api.js';
 
 const categoryIcons = {
@@ -21,7 +22,7 @@ function readStored(key, fallback) {
   }
 }
 
-function App({ user, onLogout }) {
+function App({ user, onLogout, onUserUpdate }) {
   const cartStorageKey = `morrow-cart-${user.id}`;
   const favoritesStorageKey = `morrow-favorites-${user.id}`;
   const [category, setCategory] = useState('All pieces');
@@ -31,6 +32,7 @@ function App({ user, onLogout }) {
   const [favorites, setFavorites] = useState(() => readStored(favoritesStorageKey, []));
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -77,6 +79,7 @@ function App({ user, onLogout }) {
       if (event.key !== 'Escape') return;
       setCartOpen(false);
       setCheckoutOpen(false);
+      setProfileOpen(false);
       setSearchOpen(false);
       setMobileOpen(false);
     };
@@ -123,7 +126,7 @@ function App({ user, onLogout }) {
       <button className="icon-btn mobile-menu" aria-label="Open menu" onClick={() => setMobileOpen(!mobileOpen)}><Menu size={21}/></button>
       <nav className={`nav ${mobileOpen ? 'nav-open' : ''}`}><a href="#top" onClick={() => {setCategory('All pieces'); setQuery(''); setSearchOpen(false); setMobileOpen(false)}}>Home</a><a href="#story" onClick={() => {setCategory('All pieces'); setQuery(''); setSearchOpen(false); setMobileOpen(false)}}>Our story</a></nav>
       <a className="wordmark" href="#top">morrow<span>®</span></a>
-      <div className="header-actions"><span className="header-user">Hi, {user.name.split(' ')[0]}</span><button className="signout-button" onClick={onLogout}>Sign out</button><button className="icon-btn search-toggle" aria-label="Search" onClick={() => setSearchOpen(!searchOpen)}><Search size={19}/></button><button className="bag-button" onClick={() => setCartOpen(true)}>Bag <span>({cartCount})</span><ShoppingBag size={18}/></button></div>
+      <div className="header-actions"><button className="header-user" onClick={() => setProfileOpen(true)} aria-label="Open profile"><UserRound size={15}/><span>Hi, {user.name.split(' ')[0]}</span></button><button className="signout-button" onClick={onLogout}>Sign out</button><button className="icon-btn search-toggle" aria-label="Search" onClick={() => setSearchOpen(!searchOpen)}><Search size={19}/></button><button className="bag-button" onClick={() => setCartOpen(true)}>Bag <span>({cartCount})</span><ShoppingBag size={18}/></button></div>
     </header>
     {searchOpen && <div className="search-bar"><Search size={18}/><input autoFocus aria-label="Search products" placeholder="Search thoughtful things..." value={query} onChange={e => {setQuery(e.target.value); document.getElementById('shop')?.scrollIntoView({behavior:'smooth'})}}/><button className="icon-btn" aria-label="Clear search" onClick={() => {setSearchOpen(false); setQuery('')}}><X size={18}/></button></div>}
     </div>
@@ -154,6 +157,7 @@ function App({ user, onLogout }) {
 
     {cartOpen && <div className="drawer-backdrop" onClick={e => {if(e.target === e.currentTarget) setCartOpen(false)}}><aside className="cart-drawer"><div className="drawer-head"><div><span className="eyebrow">YOUR BAG</span><h2>A few good things <span>({cartCount})</span></h2></div><button className="icon-btn" onClick={() => setCartOpen(false)} aria-label="Close bag"><X size={20}/></button></div>{cart.length === 0 ? <div className="cart-empty"><ShoppingBag size={26}/><p>Your bag is waiting for something lovely.</p><button onClick={() => setCartOpen(false)}>Keep browsing <ArrowRight size={15}/></button></div> : <><div className="cart-items">{cart.map(item => <div className="cart-item" key={item.id}><img src={photo(item.image, 200)} alt=""/><div className="cart-item-info"><h3>{item.name}</h3><span>{item.color}</span><div className="quantity"><button onClick={() => changeQty(item.id, -1)} aria-label="Decrease quantity"><Minus size={13}/></button><span>{item.qty}</span><button onClick={() => changeQty(item.id, 1)} aria-label="Increase quantity"><Plus size={13}/></button></div></div><strong>${item.price * item.qty}</strong></div>)}</div><div className="cart-summary"><div><span>Subtotal</span><strong>${subtotal}</strong></div><div className="shipping-progress"><p>{shippingMessage}</p><div className="shipping-track" role="progressbar" aria-label="Progress toward complimentary shipping" aria-valuemin="0" aria-valuemax="75" aria-valuenow={Math.min(subtotal, 75)}><span style={{ width: `${shippingProgress}%` }} /></div></div><p>Shipping and taxes calculated at checkout.</p><button className="checkout" onClick={startCheckout}>Continue to checkout <ArrowRight size={16}/></button><span className="secure"><Check size={13}/> Thoughtfully packed, always.</span></div></>}</aside></div>}
     {checkoutOpen && <CheckoutModal total={subtotal} onClose={() => setCheckoutOpen(false)} onComplete={completeOrder} />}
+    {profileOpen && <ProfileModal user={user} products={products} favorites={favorites} onToggleFavorite={toggleFavorite} onAddToCart={addToCart} onClose={() => setProfileOpen(false)} onUserUpdate={onUserUpdate} />}
     {toast && <div className="toast"><Check size={16}/>{toast}</div>}
   </>;
 }
