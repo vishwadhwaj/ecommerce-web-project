@@ -9,6 +9,7 @@ export default function AdminDashboard({ user, onLogout }) {
   const [view, setView] = useState('products');
   const [products, setProducts] = useState([]);
   const [buyers, setBuyers] = useState([]);
+  const [buyersLoaded, setBuyersLoaded] = useState(false);
   const [draft, setDraft] = useState(emptyProduct);
   const [editingId, setEditingId] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -24,6 +25,7 @@ export default function AdminDashboard({ user, onLogout }) {
   const loadBuyers = useCallback(async () => {
     const result = await apiRequest('/admin/buyers');
     setBuyers(result);
+    setBuyersLoaded(true);
   }, []);
 
   useEffect(() => {
@@ -31,6 +33,10 @@ export default function AdminDashboard({ user, onLogout }) {
       .catch(requestError => setError(requestError.message))
       .finally(() => setLoading(false));
   }, [loadProducts]);
+
+  useEffect(() => {
+    loadBuyers().catch(requestError => setError(requestError.message));
+  }, [loadBuyers]);
 
   useEffect(() => {
     if (view !== 'buyers') return;
@@ -117,7 +123,7 @@ export default function AdminDashboard({ user, onLogout }) {
       <div className="admin-title-row"><div><span className="eyebrow"><span className="dot"/> CONTROL ROOM</span><h1>Good morning, {user.name.split(' ')[0]}.</h1><p>Manage your pieces and see who’s been browsing.</p></div><button className="admin-refresh" onClick={refresh} aria-label="Refresh current view"><RefreshCw size={15}/> Refresh</button></div>
       <nav className="admin-tabs" aria-label="Admin sections">
         <button className={view === 'products' ? 'active' : ''} onClick={() => {setView('products');setError('');setNotice('')}}><Box size={16}/> Products <span>{products.length}</span></button>
-        <button className={view === 'buyers' ? 'active' : ''} onClick={() => {setView('buyers');setError('');setNotice('')}}><Users size={16}/> Buyer visits <span>{buyers.length}</span></button>
+        <button className={view === 'buyers' ? 'active' : ''} onClick={() => {setView('buyers');setError('');setNotice('')}}><Users size={16}/> Buyer visits <span>{buyersLoaded ? buyers.length : '…'}</span></button>
       </nav>
       {error && <p className="admin-alert error" role="alert">{error}</p>}
       {notice && <p className="admin-alert success" role="status">{notice}</p>}
@@ -139,7 +145,7 @@ export default function AdminDashboard({ user, onLogout }) {
         </section>
       </div>}
 
-      {view === 'buyers' && <section className="admin-card buyers-card"><div className="admin-card-heading"><div><span className="eyebrow">REGISTERED BUYERS</span><h2>Recent store visits <small>({buyers.length})</small></h2><p>Only signed-in buyers are counted. No IP addresses are collected.</p></div><ArrowDown className="buyers-sort-icon" size={17}/></div>
+      {view === 'buyers' && <section className="admin-card buyers-card"><div className="admin-card-heading"><div><span className="eyebrow">REGISTERED BUYERS</span><h2>Recent store visits <small>({buyersLoaded ? buyers.length : '…'})</small></h2><p>Only signed-in buyers are counted. No IP addresses are collected.</p></div><ArrowDown className="buyers-sort-icon" size={17}/></div>
         {loading ? <div className="admin-empty">Loading buyer visits…</div> : buyers.length === 0 ? <div className="admin-empty">No registered buyers have visited the storefront yet.</div> : <div className="buyers-table-wrap"><table className="buyers-table"><thead><tr><th>Buyer</th><th>Email</th><th>Visits</th><th>Last visited</th></tr></thead><tbody>{buyers.map(buyer => <tr key={buyer.id}><td>{buyer.name}</td><td>{buyer.email}</td><td>{buyer.visit_count}</td><td>{new Date(buyer.last_visited_at).toLocaleString()}</td></tr>)}</tbody></table></div>}
       </section>}
       <p className="admin-footnote"><ShieldNote/> Admin changes are checked by the server. Buyer visit history is recorded when a verified buyer opens the storefront.</p>

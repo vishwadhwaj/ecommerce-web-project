@@ -1,9 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, Menu, Minus, Plus, Search, ShoppingBag, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, Home, LayoutGrid, Menu, Minus, Plus, Search, Shirt, ShoppingBag, SlidersHorizontal, X } from 'lucide-react';
 import { categories, photo, products as starterProducts } from './data/products.js';
 import ProductCard from './components/ProductCard.jsx';
 import CheckoutModal from './components/CheckoutModal.jsx';
 import { apiRequest } from './lib/api.js';
+
+const categoryIcons = {
+  'All pieces': LayoutGrid,
+  Home,
+  Textiles: Shirt,
+  Accessories: ShoppingBag,
+};
 
 function readStored(key, fallback) {
   try {
@@ -41,9 +48,22 @@ function App({ user, onLogout }) {
   }, [favorites, favoritesStorageKey]);
 
   useEffect(() => {
-    apiRequest('/products')
-      .then(setProducts)
-      .catch(error => setToast(`${error.message} Showing sample products.`));
+    const loadProducts = (showError = false) => {
+      apiRequest('/products')
+        .then(setProducts)
+        .catch(error => {
+          if (showError) setToast(`${error.message} Showing sample products.`);
+        });
+    };
+
+    loadProducts(true);
+    const refreshInterval = window.setInterval(() => loadProducts(), 15000);
+    const refreshOnFocus = () => loadProducts();
+    window.addEventListener('focus', refreshOnFocus);
+    return () => {
+      window.clearInterval(refreshInterval);
+      window.removeEventListener('focus', refreshOnFocus);
+    };
   }, []);
 
   useEffect(() => {
@@ -73,7 +93,7 @@ function App({ user, onLogout }) {
     if (sort === 'Price: low to high') list = [...list].sort((a,b) => a.price-b.price);
     if (sort === 'Price: high to low') list = [...list].sort((a,b) => b.price-a.price);
     return list;
-  }, [category, sort, query]);
+  }, [category, sort, query, products]);
   const cartCount = cart.reduce((n, item) => n + item.qty, 0);
   const subtotal = cart.reduce((n, item) => n + item.price * item.qty, 0);
   const shippingProgress = Math.min((subtotal / 75) * 100, 100);
@@ -90,7 +110,7 @@ function App({ user, onLogout }) {
     <div className="buyer-header-sticky">
     <header className="header">
       <button className="icon-btn mobile-menu" aria-label="Open menu" onClick={() => setMobileOpen(!mobileOpen)}><Menu size={21}/></button>
-      <nav className={`nav ${mobileOpen ? 'nav-open' : ''}`}><a href="#shop" onClick={() => {setCategory('All pieces'); setMobileOpen(false)}}>Shop all</a><a href="#shop" onClick={() => {setCategory('Home'); setMobileOpen(false)}}>Home</a><a href="#shop" onClick={() => {setCategory('Textiles'); setMobileOpen(false)}}>Textiles</a><a href="#story" onClick={() => setMobileOpen(false)}>Our story</a></nav>
+      <nav className={`nav ${mobileOpen ? 'nav-open' : ''}`}><a href="#top" onClick={() => {setCategory('All pieces'); setQuery(''); setSearchOpen(false); setMobileOpen(false)}}>Home</a><a href="#story" onClick={() => {setCategory('All pieces'); setQuery(''); setSearchOpen(false); setMobileOpen(false)}}>Our story</a></nav>
       <a className="wordmark" href="#top">morrow<span>®</span></a>
       <div className="header-actions"><span className="header-user">Hi, {user.name.split(' ')[0]}</span><button className="signout-button" onClick={onLogout}>Sign out</button><button className="icon-btn search-toggle" aria-label="Search" onClick={() => setSearchOpen(!searchOpen)}><Search size={19}/></button><button className="bag-button" onClick={() => setCartOpen(true)}>Bag <span>({cartCount})</span><ShoppingBag size={18}/></button></div>
     </header>
@@ -109,7 +129,7 @@ function App({ user, onLogout }) {
 
       <section className={`shop ${isSearchResults ? 'search-mode' : ''}`} id="shop">
         <div className="section-heading"><div><div className="eyebrow"><span className="dot"></span>{isSearchResults ? 'SEARCH RESULTS' : 'THE MORROW EDIT'}</div><h2>{isSearchResults ? <>Results for <em>“{searchTerm}”</em></> : <>Good things, <em>every day.</em></>}</h2></div>{!isSearchResults && <p>Useful, beautiful, and made to stay.<br/>Meet your new everyday favourites.</p>}</div>
-        <div className="toolbar">{!isSearchResults && <div className="category-list">{categories.map(c => <button key={c} className={category === c ? 'active' : ''} aria-pressed={category === c} onClick={() => setCategory(c)}>{c}</button>)}</div>}<label className="sort-control"><SlidersHorizontal size={14}/><span>Sort</span><select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort products"><option>Featured</option><option>Price: low to high</option><option>Price: high to low</option></select><ChevronDown size={13}/></label></div>
+        <div className="toolbar"><div className="category-filter"><span className="category-filter-label">Filter by category</span><div className="category-list" role="group" aria-label="Filter products by category">{categories.map(c => { const Icon = categoryIcons[c]; return <button key={c} className={category === c ? 'active' : ''} aria-pressed={category === c} onClick={() => setCategory(c)}><Icon size={14} strokeWidth={1.7} aria-hidden="true"/><span>{c}</span></button>; })}</div></div><label className="sort-control"><SlidersHorizontal size={14}/><span>Sort</span><select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort products"><option>Featured</option><option>Price: low to high</option><option>Price: high to low</option></select><ChevronDown size={13}/></label></div>
         <p className="result-count" aria-live="polite">{visible.length} {visible.length === 1 ? 'piece' : 'pieces'}</p>
         <div className="product-grid">{visible.map((product, index) => <ProductCard key={product.id} product={product} index={index} isFavorite={favorites.includes(product.id)} onToggleFavorite={toggleFavorite} onAddToCart={addToCart} />)}</div>
         {visible.length === 0 && <div className="empty-results"><p>No pieces found. Try another search.</p>{query && <button onClick={() => setQuery('')}>Clear search</button>}</div>}
