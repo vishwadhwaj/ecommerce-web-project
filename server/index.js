@@ -51,6 +51,23 @@ const mailer = smtpConfigured
       auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
     })
   : null;
+function normalizeAppUrl(value) {
+  try {
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol) || (isProduction && url.protocol !== 'https:')) return '';
+    return url.origin;
+  } catch {
+    return '';
+  }
+}
+const configuredAppUrl = normalizeAppUrl(process.env.APP_URL || '');
+function passwordResetAppUrl(req) {
+  if (configuredAppUrl) return configuredAppUrl;
+  if (isProduction) return '';
+  const origin = normalizeAppUrl(req.headers.origin || '');
+  if (origin && ['http://localhost', 'http://127.0.0.1'].some(host => origin.startsWith(`${host}:`))) return origin;
+  return 'http://localhost:5173';
+}
 
 const app = express();
 app.disable('x-powered-by');
@@ -245,6 +262,65 @@ app.post('/api/auth/resend-otp', rateLimit('resend', 5, 15 * 60_000), async (req
   } catch (error) {
     res.status(error.status || 503).json({ error: error.message || 'Could not send a verification email.' });
   }
+});
+
+app.post('/api/auth/forgot-password', rateLimit('forgot-password', 8, 15 * 60_000), async (req, res) => {
+  const email = normalizeEmail(req.body.email);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+  const baseUrl = passwordResetAppUrl(req);
+  if (!mailer || !baseUrl) return res.status(503).json({ error: 'Password reset email is unavailable right now. Please contact the store administrator.' });
+
+  const user = db.prepare('SELECT id, email FROM users WHERE email = ? AND email_verified = 1').get(email);
+  if (user) {
+    db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ? OR expires_at <= ?').run(user.id, Date.now());
+    const token = randomBytes(32).toString('base64url');
+    db.prepare('INSERT INTO password_reset_tokens (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
+      .run(hashToken(token), user.id, Date.now() + 30 * 60_000, nowIso());
+    const resetUrl = new URL('/', baseUrl);
+    resetUrl.searchParams.set('resetToken', token);
+    try {
+      await mailer.sendMail({
+        from: process.env.SMTP_FROM,
+        to: user.email,
+        subject: 'Reset your Morrow password',
+        text: `Use this link to reset your Morrow password: ${resetUrl.href}\n\nThis link expires in 30 minutes and can only be used once. If you did not request a reset, you can ignore this email.`,
+        html: `<div style="font-family:Arial,sans-serif;color:#252722;max-width:480px;margin:auto;padding:28px"><p style="letter-spacing:3px;color:#606b55;font-size:12px">MORROW</p><h1 style="font-weight:400">Reset your password</h1><p>Use the button below to choose a new password for your account.</p><p style="margin:28px 0"><a href="${resetUrl.href}" style="background:#606b55;color:white;padding:13px 18px;text-decoration:none">Reset password</a></p><p style="color:#777;font-size:13px">This link expires in 30 minutes and can only be used once. If you did not request a reset, ignore this email.</p></div>`,
+      });
+    } catch (error) {
+      db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').run(user.id);
+      console.error('Password reset email could not be delivered:', error.message);
+    }
+  }
+
+  res.json({ message: 'If an account exists for that email, a password reset link will be sent shortly.' });
+});
+
+app.post('/api/auth/reset-password', rateLimit('reset-password', 12, 15 * 60_000), async (req, res) => {
+  const token = String(req.body.token || '').trim();
+  const password = String(req.body.password || '');
+  const confirmPassword = String(req.body.confirmPassword || '');
+  if (!token || token.length > 200) return res.status(400).json({ error: 'This password reset link is invalid or expired.' });
+  if (password.length < 10 || password.length > 200) return res.status(400).json({ error: 'Use a password between 10 and 200 characters.' });
+  if (password !== confirmPassword) return res.status(400).json({ error: 'Those passwords do not match.' });
+
+  const reset = db.prepare('SELECT user_id, expires_at FROM password_reset_tokens WHERE token_hash = ?').get(hashToken(token));
+  if (!reset || reset.expires_at <= Date.now()) {
+    if (reset) db.prepare('DELETE FROM password_reset_tokens WHERE token_hash = ?').run(hashToken(token));
+    return res.status(400).json({ error: 'This password reset link is invalid or expired. Request a new link.' });
+  }
+
+  const passwordHash = await hashPassword(password);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, reset.user_id);
+    db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').run(reset.user_id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(reset.user_id);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  res.json({ message: 'Your password has been updated. Sign in with your new password.' });
 });
 
 app.post('/api/auth/verify-email', rateLimit('verify', 12, 15 * 60_000), async (req, res) => {

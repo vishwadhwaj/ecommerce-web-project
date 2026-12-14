@@ -30,6 +30,6 @@ The dev command starts both the API and Vite. Vite opens the storefront in your 
 
 ## Production
 
-Run `npm run build`, set `NODE_ENV=production`, configure the environment variables, and run `npm start` behind HTTPS. The app stores account, product, OTP, session, and visit data in `data/morrow.sqlite`; that directory is ignored by Git.
+Run `npm run build`, set `NODE_ENV=production`, configure the environment variables, and run `npm start` behind HTTPS. Set `APP_URL` to the public HTTPS base URL so password reset emails link back to the storefront. The app stores account, product, OTP, reset-token, session, order, and visit data in `data/morrow.sqlite`; that directory is ignored by Git.
 
 Checkout remains a front-end demo. It does not charge cards or send payment details anywhere.
