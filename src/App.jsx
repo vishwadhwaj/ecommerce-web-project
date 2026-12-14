@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, Heart, Menu, Minus, Plus, Search, ShoppingBag, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, Menu, Minus, Plus, Search, ShoppingBag, SlidersHorizontal, X } from 'lucide-react';
 import { categories, photo, products } from './data/products.js';
+import ProductCard from './components/ProductCard.jsx';
 
 function readStored(key, fallback) {
   try {
@@ -66,10 +67,7 @@ function App() {
         <div className="section-heading"><div><div className="eyebrow"><span className="dot"></span> THE MORROW EDIT</div><h2>Good things, <em>every day.</em></h2></div><p>Useful, beautiful, and made to stay.<br/>Meet your new everyday favourites.</p></div>
         <div className="toolbar"><div className="category-list">{categories.map(c => <button key={c} className={category === c ? 'active' : ''} aria-pressed={category === c} onClick={() => setCategory(c)}>{c}</button>)}</div><label className="sort-control"><SlidersHorizontal size={14}/><span>Sort</span><select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort products"><option>Featured</option><option>Price: low to high</option><option>Price: high to low</option></select><ChevronDown size={13}/></label></div>
         <p className="result-count" aria-live="polite">{visible.length} {visible.length === 1 ? 'piece' : 'pieces'}</p>
-        <div className="product-grid">{visible.map((product, index) => <article className="product-card" key={product.id} style={{'--delay':`${index * 70}ms`}}>
-          <div className="product-image-wrap"><img src={photo(product.image)} alt={product.name} loading="lazy"/>{product.tag && <span className="product-tag">{product.tag}</span>}<button className={`favorite ${favorites.includes(product.id) ? 'favorited' : ''}`} aria-label={`${favorites.includes(product.id) ? 'Remove' : 'Add'} ${product.name} ${favorites.includes(product.id) ? 'from' : 'to'} favorites`} onClick={() => toggleFavorite(product.id)}><Heart size={17} fill={favorites.includes(product.id) ? 'currentColor' : 'none'}/></button><button className="quick-add" onClick={() => addToCart(product)}>Quick add <Plus size={15}/></button></div>
-          <div className="product-info"><div><h3>{product.name}</h3><span>{product.color} · {product.category}</span></div><strong>${product.price}</strong></div>
-        </article>)}</div>
+        <div className="product-grid">{visible.map((product, index) => <ProductCard key={product.id} product={product} index={index} isFavorite={favorites.includes(product.id)} onToggleFavorite={toggleFavorite} onAddToCart={addToCart} />)}</div>
         {visible.length === 0 && <div className="empty-results">No pieces found. Try another search.</div>}
         <a className="text-link" href="#shop">Discover all pieces <ArrowRight size={15}/></a>
       </section>
