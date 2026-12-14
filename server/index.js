@@ -486,10 +486,13 @@ app.get('/api/orders', authRequired, (req, res) => {
       o.total_cents, o.payment_status, o.created_at,
       r.rating AS review_rating, r.comment AS review_comment,
       r.created_at AS review_created_at, r.updated_at AS review_updated_at,
+      ret.status AS return_status, ret.requested_at AS return_requested_at,
+      ret.confirmed_at AS return_confirmed_at,
       i.product_name, i.unit_price_cents, i.quantity
     FROM orders o
     LEFT JOIN order_items i ON i.order_id = o.id
     LEFT JOIN order_reviews r ON r.order_id = o.id
+    LEFT JOIN order_returns ret ON ret.order_id = o.id
     WHERE o.user_id = ?
     ORDER BY o.created_at DESC, o.id DESC, i.id ASC
   `).all(req.user.id);
@@ -513,6 +516,11 @@ app.get('/api/orders', authRequired, (req, res) => {
           created_at: row.review_created_at,
           updated_at: row.review_updated_at,
         },
+        return_request: row.return_status == null ? null : {
+          status: row.return_status,
+          requested_at: row.return_requested_at,
+          confirmed_at: row.return_confirmed_at,
+        },
         items: [],
       };
       orders.set(row.id, order);
@@ -524,6 +532,29 @@ app.get('/api/orders', authRequired, (req, res) => {
     });
   }
   res.json({ orders: [...orders.values()] });
+});
+
+app.post('/api/orders/:id/return-request', authRequired, rateLimit('order-return-request', 10, 15 * 60_000), (req, res) => {
+  if (req.user.role !== 'buyer') return res.status(403).json({ error: 'Only buyer accounts can request order returns.' });
+  const orderId = Number(req.params.id);
+  if (!Number.isSafeInteger(orderId) || orderId < 1) return res.status(400).json({ error: 'This order is invalid.' });
+
+  const order = db.prepare(`SELECT id FROM orders
+    WHERE id = ? AND user_id = ? AND payment_status = 'demo_success'`).get(orderId, req.user.id);
+  if (!order) return res.status(404).json({ error: 'Completed order not found.' });
+
+  const existing = db.prepare('SELECT status FROM order_returns WHERE order_id = ?').get(orderId);
+  if (existing) {
+    return res.status(409).json({ error: existing.status === 'confirmed'
+      ? 'A return for this order has already been confirmed.'
+      : 'A return request for this order is already awaiting admin review.' });
+  }
+
+  const requestedAt = nowIso();
+  const inserted = db.prepare('INSERT OR IGNORE INTO order_returns (order_id, status, requested_at) VALUES (?, \'requested\', ?)')
+    .run(orderId, requestedAt);
+  if (!inserted.changes) return res.status(409).json({ error: 'A return request for this order is already on file.' });
+  res.status(201).json({ return_request: { status: 'requested', requested_at: requestedAt, confirmed_at: null } });
 });
 
 app.put('/api/orders/:id/review', authRequired, rateLimit('order-review', 30, 15 * 60_000), (req, res) => {
@@ -748,6 +779,61 @@ app.get('/api/admin/orders', authRequired, adminRequired, (req, res) => {
     created_at: order.created_at,
     items: itemsByOrder.get(order.id) || [],
   })));
+});
+
+app.get('/api/admin/returns', authRequired, adminRequired, (req, res) => {
+  const rows = db.prepare(`
+    SELECT r.order_id AS id, r.status, r.requested_at, r.confirmed_at,
+      u.name AS buyer_name, u.email AS buyer_email,
+      o.customer_name, o.customer_email, o.shipping_address, o.city, o.postal_code,
+      o.total_cents, o.created_at
+    FROM order_returns r
+    JOIN orders o ON o.id = r.order_id
+    JOIN users u ON u.id = o.user_id
+    WHERE u.role = 'buyer'
+    ORDER BY CASE r.status WHEN 'requested' THEN 0 ELSE 1 END, r.requested_at DESC
+  `).all();
+  const itemRows = db.prepare(`
+    SELECT i.order_id, i.product_name, i.quantity
+    FROM order_items i JOIN order_returns r ON r.order_id = i.order_id
+    ORDER BY i.id ASC
+  `).all();
+  const itemsByOrder = new Map();
+  for (const item of itemRows) {
+    const items = itemsByOrder.get(item.order_id) || [];
+    items.push({ name: item.product_name, quantity: item.quantity });
+    itemsByOrder.set(item.order_id, items);
+  }
+  res.json(rows.map(row => ({
+    id: row.id,
+    status: row.status,
+    requested_at: row.requested_at,
+    confirmed_at: row.confirmed_at,
+    buyer_name: row.buyer_name,
+    buyer_email: row.buyer_email,
+    customer_name: row.customer_name,
+    customer_email: row.customer_email,
+    shipping_address: row.shipping_address,
+    city: row.city,
+    postal_code: row.postal_code,
+    total: row.total_cents / 100,
+    created_at: row.created_at,
+    items: itemsByOrder.get(row.id) || [],
+  })));
+});
+
+app.post('/api/admin/returns/:id/approve', authRequired, adminRequired, rateLimit('approve-order-return', 30, 15 * 60_000), (req, res) => {
+  const orderId = Number(req.params.id);
+  if (!Number.isSafeInteger(orderId) || orderId < 1) return res.status(400).json({ error: 'This order is invalid.' });
+  const updated = db.prepare(`UPDATE order_returns SET status = 'confirmed', confirmed_at = ?
+    WHERE order_id = ? AND status = 'requested'`).run(nowIso(), orderId);
+  if (!updated.changes) {
+    const existing = db.prepare('SELECT status FROM order_returns WHERE order_id = ?').get(orderId);
+    if (!existing) return res.status(404).json({ error: 'Return request not found.' });
+    return res.status(409).json({ error: 'This return request has already been reviewed.' });
+  }
+  const returnRequest = db.prepare('SELECT status, requested_at, confirmed_at FROM order_returns WHERE order_id = ?').get(orderId);
+  res.json({ return_request: returnRequest });
 });
 
 const apiErrorHandler = (error, req, res, next) => {

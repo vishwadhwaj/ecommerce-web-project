@@ -92,6 +92,12 @@ db.exec(`
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS order_returns (
+    order_id INTEGER PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested', 'confirmed')),
+    requested_at TEXT NOT NULL,
+    confirmed_at TEXT
+  );
 `);
 
 const productCount = db.prepare('SELECT COUNT(*) AS count FROM products').get().count;
