@@ -92,12 +92,26 @@ db.exec(`
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS order_item_reviews (
+    order_item_id INTEGER PRIMARY KEY REFERENCES order_items(id) ON DELETE CASCADE,
+    rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment TEXT NOT NULL CHECK (length(comment) BETWEEN 1 AND 1000),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS order_returns (
     order_id INTEGER PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
     status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested', 'confirmed')),
     requested_at TEXT NOT NULL,
     confirmed_at TEXT
   );
+`);
+
+db.exec(`
+  INSERT OR IGNORE INTO order_item_reviews (order_item_id, rating, comment, created_at, updated_at)
+  SELECT i.id, r.rating, r.comment, r.created_at, r.updated_at
+  FROM order_reviews r
+  JOIN order_items i ON i.order_id = r.order_id
 `);
 
 const productCount = db.prepare('SELECT COUNT(*) AS count FROM products').get().count;

@@ -484,14 +484,14 @@ app.get('/api/orders', authRequired, (req, res) => {
   const rows = db.prepare(`
     SELECT o.id, o.customer_name, o.customer_email, o.shipping_address, o.city, o.postal_code,
       o.total_cents, o.payment_status, o.created_at,
-      r.rating AS review_rating, r.comment AS review_comment,
-      r.created_at AS review_created_at, r.updated_at AS review_updated_at,
       ret.status AS return_status, ret.requested_at AS return_requested_at,
       ret.confirmed_at AS return_confirmed_at,
-      i.product_name, i.unit_price_cents, i.quantity
+      i.id AS order_item_id, i.product_name, i.unit_price_cents, i.quantity,
+      ir.rating AS item_review_rating, ir.comment AS item_review_comment,
+      ir.created_at AS item_review_created_at, ir.updated_at AS item_review_updated_at
     FROM orders o
     LEFT JOIN order_items i ON i.order_id = o.id
-    LEFT JOIN order_reviews r ON r.order_id = o.id
+    LEFT JOIN order_item_reviews ir ON ir.order_item_id = i.id
     LEFT JOIN order_returns ret ON ret.order_id = o.id
     WHERE o.user_id = ?
     ORDER BY o.created_at DESC, o.id DESC, i.id ASC
@@ -510,12 +510,6 @@ app.get('/api/orders', authRequired, (req, res) => {
         total: row.total_cents / 100,
         payment_status: row.payment_status,
         created_at: row.created_at,
-        review: row.review_rating == null ? null : {
-          rating: row.review_rating,
-          comment: row.review_comment,
-          created_at: row.review_created_at,
-          updated_at: row.review_updated_at,
-        },
         return_request: row.return_status == null ? null : {
           status: row.return_status,
           requested_at: row.return_requested_at,
@@ -525,10 +519,17 @@ app.get('/api/orders', authRequired, (req, res) => {
       };
       orders.set(row.id, order);
     }
-    if (row.product_name) order.items.push({
+    if (row.order_item_id) order.items.push({
+      id: row.order_item_id,
       name: row.product_name,
       unit_price: row.unit_price_cents / 100,
       quantity: row.quantity,
+      review: row.item_review_rating == null ? null : {
+        rating: row.item_review_rating,
+        comment: row.item_review_comment,
+        created_at: row.item_review_created_at,
+        updated_at: row.item_review_updated_at,
+      },
     });
   }
   res.json({ orders: [...orders.values()] });
@@ -557,24 +558,28 @@ app.post('/api/orders/:id/return-request', authRequired, rateLimit('order-return
   res.status(201).json({ return_request: { status: 'requested', requested_at: requestedAt, confirmed_at: null } });
 });
 
-app.put('/api/orders/:id/review', authRequired, rateLimit('order-review', 30, 15 * 60_000), (req, res) => {
-  if (req.user.role !== 'buyer') return res.status(403).json({ error: 'Only buyer accounts can review orders.' });
+app.put('/api/orders/:id/items/:itemId/review', authRequired, rateLimit('order-item-review', 50, 15 * 60_000), (req, res) => {
+  if (req.user.role !== 'buyer') return res.status(403).json({ error: 'Only buyer accounts can review purchased products.' });
   const orderId = Number(req.params.id);
+  const orderItemId = Number(req.params.itemId);
   const rating = Number(req.body.rating);
   const comment = String(req.body.comment || '').trim();
   if (!Number.isSafeInteger(orderId) || orderId < 1) return res.status(400).json({ error: 'This order is invalid.' });
+  if (!Number.isSafeInteger(orderItemId) || orderItemId < 1) return res.status(400).json({ error: 'This product in the order is invalid.' });
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) return res.status(400).json({ error: 'Choose a rating from 1 to 5 stars.' });
   if (!comment || comment.length > 1000) return res.status(400).json({ error: 'Enter a comment up to 1,000 characters.' });
 
-  const order = db.prepare(`SELECT id FROM orders
-    WHERE id = ? AND user_id = ? AND payment_status = 'demo_success'`).get(orderId, req.user.id);
-  if (!order) return res.status(404).json({ error: 'Completed order not found.' });
+  const orderItem = db.prepare(`SELECT i.id FROM orders o
+    JOIN order_items i ON i.order_id = o.id
+    WHERE o.id = ? AND i.id = ? AND o.user_id = ? AND o.payment_status = 'demo_success'`)
+    .get(orderId, orderItemId, req.user.id);
+  if (!orderItem) return res.status(404).json({ error: 'Purchased product in completed order not found.' });
   const now = nowIso();
-  db.prepare(`INSERT INTO order_reviews (order_id, rating, comment, created_at, updated_at)
+  db.prepare(`INSERT INTO order_item_reviews (order_item_id, rating, comment, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(order_id) DO UPDATE SET rating = excluded.rating, comment = excluded.comment, updated_at = excluded.updated_at`)
-    .run(orderId, rating, comment, now, now);
-  const review = db.prepare('SELECT rating, comment, created_at, updated_at FROM order_reviews WHERE order_id = ?').get(orderId);
+    ON CONFLICT(order_item_id) DO UPDATE SET rating = excluded.rating, comment = excluded.comment, updated_at = excluded.updated_at`)
+    .run(orderItemId, rating, comment, now, now);
+  const review = db.prepare('SELECT rating, comment, created_at, updated_at FROM order_item_reviews WHERE order_item_id = ?').get(orderItemId);
   res.json({ review });
 });
 
@@ -658,20 +663,20 @@ app.get('/api/products', (req, res) => {
   const products = db.prepare('SELECT id, name, category, price, color, image, tag FROM products ORDER BY id ASC').all();
   const summaries = db.prepare(`
     SELECT i.product_id, COUNT(*) AS review_count, AVG(r.rating) AS rating_average
-    FROM order_reviews r
-    JOIN orders o ON o.id = r.order_id
+    FROM order_item_reviews r
+    JOIN order_items i ON i.id = r.order_item_id
+    JOIN orders o ON o.id = i.order_id
     JOIN users u ON u.id = o.user_id
-    JOIN order_items i ON i.order_id = o.id
     WHERE u.role = 'buyer'
     GROUP BY i.product_id
   `).all();
   const summariesByProduct = new Map(summaries.map(summary => [summary.product_id, summary]));
   const reviewRows = db.prepare(`
     SELECT i.product_id, r.rating, r.comment, r.updated_at
-    FROM order_reviews r
-    JOIN orders o ON o.id = r.order_id
+    FROM order_item_reviews r
+    JOIN order_items i ON i.id = r.order_item_id
+    JOIN orders o ON o.id = i.order_id
     JOIN users u ON u.id = o.user_id
-    JOIN order_items i ON i.order_id = o.id
     WHERE u.role = 'buyer'
     ORDER BY r.updated_at DESC
   `).all();
