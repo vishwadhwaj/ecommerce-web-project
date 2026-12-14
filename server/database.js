@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { products as starterProducts } from '../src/data/products.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = path.resolve(process.env.WEENY_DATA_DIR || path.resolve(here, '../data'));
+const dataDir = path.resolve(process.env.APP_DATA_DIR || process.env.WEENY_DATA_DIR || path.resolve(here, '../data'));
 mkdirSync(dataDir, { recursive: true });
 
 export const db = new DatabaseSync(path.join(dataDir, 'morrow.sqlite'));
