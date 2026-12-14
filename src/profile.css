@@ -199,3 +199,38 @@
   .profile-favorite-info h3 { font-size: 14px; }
   .profile-favorite-actions { grid-column: 2; display: flex; justify-content: flex-start; align-items: center; }
 }
+
+.order-review-display,
+.order-review-form {
+  margin-top: 13px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.order-review-display-heading,
+.order-review-form-heading,
+.order-review-form-footer,
+.order-review-form-footer>div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.order-review-display-heading strong,
+.order-review-form-heading span { font-size: 9px; font-weight: 500; }
+.order-review-display-heading>span:last-child,.order-review-form-heading>span:last-child { margin-left: auto; color: var(--muted); }
+.order-review-display p { margin: 8px 0 7px; font: 13px/1.5 var(--serif); overflow-wrap: anywhere; }
+.profile-review-edit,.profile-review-cancel,.profile-review-save,.profile-review-start { border: 0; background: transparent; color: var(--green); font-size: 9px; cursor: pointer; }
+.profile-review-edit { border-bottom: 1px solid var(--green); padding: 0 0 2px; }
+.profile-review-start { margin-top: 12px; border-bottom: 1px solid var(--green); padding: 0 0 3px; }
+.order-review-picker { display: flex; gap: 3px; margin: 8px 0 12px; }
+.order-review-picker button { display: grid; place-items: center; border: 0; padding: 2px; background: transparent; color: #9b8052; cursor: pointer; }
+.order-review-form label { display: grid; gap: 6px; color: #4e5049; font-size: 9px; }
+.order-review-form textarea { width: 100%; min-height: 76px; resize: vertical; border: 1px solid var(--line); outline: none; padding: 9px; background: #fff; color: var(--ink); font: 10px/1.5 'DM Sans',sans-serif; }
+.order-review-form textarea:focus { border-color: var(--green); }
+.order-review-form-footer { justify-content: space-between; margin-top: 8px; color: var(--muted); font-size: 8px; }
+.order-review-form-footer>div { gap: 12px; }
+.profile-review-save { display: flex; align-items: center; gap: 5px; background: var(--green); color: white; padding: 8px 10px; }
+.profile-review-save:disabled { cursor: wait; opacity: .6; }
+.profile-review-cancel { color: var(--muted); }
+.order-review-form>.profile-message { margin-top: 10px; }
