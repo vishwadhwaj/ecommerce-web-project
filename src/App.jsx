@@ -50,7 +50,7 @@ function App() {
       <a className="wordmark" href="#top">morrow<span>®</span></a>
       <div className="header-actions"><button className="icon-btn search-toggle" aria-label="Search" onClick={() => setSearchOpen(!searchOpen)}><Search size={19}/></button><button className="bag-button" onClick={() => setCartOpen(true)}>Bag <span>({cartCount})</span><ShoppingBag size={18}/></button></div>
     </header>
-    {searchOpen && <div className="search-bar"><Search size={18}/><input autoFocus placeholder="Search thoughtful things..." value={query} onChange={e => {setQuery(e.target.value); document.getElementById('shop')?.scrollIntoView({behavior:'smooth'})}}/><button className="icon-btn" onClick={() => {setSearchOpen(false); setQuery('')}}><X size={18}/></button></div>}
+    {searchOpen && <div className="search-bar"><Search size={18}/><input autoFocus aria-label="Search products" placeholder="Search thoughtful things..." value={query} onChange={e => {setQuery(e.target.value); document.getElementById('shop')?.scrollIntoView({behavior:'smooth'})}}/><button className="icon-btn" aria-label="Clear search" onClick={() => {setSearchOpen(false); setQuery('')}}><X size={18}/></button></div>}
 
     <main id="top">
       <section className="hero">
@@ -64,7 +64,8 @@ function App() {
 
       <section className="shop" id="shop">
         <div className="section-heading"><div><div className="eyebrow"><span className="dot"></span> THE MORROW EDIT</div><h2>Good things, <em>every day.</em></h2></div><p>Useful, beautiful, and made to stay.<br/>Meet your new everyday favourites.</p></div>
-        <div className="toolbar"><div className="category-list">{categories.map(c => <button key={c} className={category === c ? 'active' : ''} onClick={() => setCategory(c)}>{c}</button>)}</div><label className="sort-control"><SlidersHorizontal size={14}/><span>Sort</span><select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort products"><option>Featured</option><option>Price: low to high</option><option>Price: high to low</option></select><ChevronDown size={13}/></label></div>
+        <div className="toolbar"><div className="category-list">{categories.map(c => <button key={c} className={category === c ? 'active' : ''} aria-pressed={category === c} onClick={() => setCategory(c)}>{c}</button>)}</div><label className="sort-control"><SlidersHorizontal size={14}/><span>Sort</span><select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort products"><option>Featured</option><option>Price: low to high</option><option>Price: high to low</option></select><ChevronDown size={13}/></label></div>
+        <p className="result-count" aria-live="polite">{visible.length} {visible.length === 1 ? 'piece' : 'pieces'}</p>
         <div className="product-grid">{visible.map((product, index) => <article className="product-card" key={product.id} style={{'--delay':`${index * 70}ms`}}>
           <div className="product-image-wrap"><img src={photo(product.image)} alt={product.name} loading="lazy"/>{product.tag && <span className="product-tag">{product.tag}</span>}<button className={`favorite ${favorites.includes(product.id) ? 'favorited' : ''}`} aria-label={`${favorites.includes(product.id) ? 'Remove' : 'Add'} ${product.name} ${favorites.includes(product.id) ? 'from' : 'to'} favorites`} onClick={() => toggleFavorite(product.id)}><Heart size={17} fill={favorites.includes(product.id) ? 'currentColor' : 'none'}/></button><button className="quick-add" onClick={() => addToCart(product)}>Quick add <Plus size={15}/></button></div>
           <div className="product-info"><div><h3>{product.name}</h3><span>{product.color} · {product.category}</span></div><strong>${product.price}</strong></div>
