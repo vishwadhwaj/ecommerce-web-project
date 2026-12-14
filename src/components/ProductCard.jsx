@@ -1,6 +1,7 @@
 import React from 'react';
 import { Heart, Plus } from 'lucide-react';
 import { photo } from '../data/products.js';
+import RatingStars from './RatingStars.jsx';
 
 export default function ProductCard({ product, index, isFavorite, onToggleFavorite, onAddToCart }) {
   return (
@@ -27,6 +28,12 @@ export default function ProductCard({ product, index, isFavorite, onToggleFavori
         </div>
         <strong>${product.price}</strong>
       </div>
+      {product.review_count > 0 && <div className="product-review-summary">
+        <div className="product-review-average"><RatingStars rating={product.rating_average} size={11}/><span>{Number(product.rating_average).toFixed(1)} / 5 · {product.review_count}</span></div>
+        {(product.reviews || []).map((review, reviewIndex) => <blockquote className="product-review-quote" key={`${product.id}-review-${reviewIndex}`}>
+          <RatingStars rating={review.rating} size={10}/><p>“{review.comment}”</p>
+        </blockquote>)}
+      </div>}
     </article>
   );
 }
