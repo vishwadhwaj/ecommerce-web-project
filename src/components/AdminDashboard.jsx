@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowDown, Box, ClipboardList, LogOut, Pencil, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
+import { ArrowDown, Box, ClipboardList, LogOut, Pencil, Plus, RefreshCw, RotateCcw, Trash2, Users } from 'lucide-react';
 import { categories, photo } from '../data/products.js';
 import { apiRequest } from '../lib/api.js';
 
@@ -12,6 +12,9 @@ export default function AdminDashboard({ user, onLogout }) {
   const [buyersLoaded, setBuyersLoaded] = useState(false);
   const [orders, setOrders] = useState([]);
   const [ordersLoaded, setOrdersLoaded] = useState(false);
+  const [returns, setReturns] = useState([]);
+  const [returnsLoaded, setReturnsLoaded] = useState(false);
+  const [returnBusyId, setReturnBusyId] = useState(null);
   const [draft, setDraft] = useState(emptyProduct);
   const [editingId, setEditingId] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -36,6 +39,12 @@ export default function AdminDashboard({ user, onLogout }) {
     setOrdersLoaded(true);
   }, []);
 
+  const loadReturns = useCallback(async () => {
+    const result = await apiRequest('/admin/returns');
+    setReturns(result);
+    setReturnsLoaded(true);
+  }, []);
+
   useEffect(() => {
     loadProducts()
       .catch(requestError => setError(requestError.message))
@@ -51,6 +60,10 @@ export default function AdminDashboard({ user, onLogout }) {
   }, [loadOrders]);
 
   useEffect(() => {
+    loadReturns().catch(requestError => setError(requestError.message));
+  }, [loadReturns]);
+
+  useEffect(() => {
     if (view === 'buyers') {
       setLoading(true);
       loadBuyers()
@@ -58,12 +71,19 @@ export default function AdminDashboard({ user, onLogout }) {
         .finally(() => setLoading(false));
       return;
     }
-    if (view !== 'orders') return;
+    if (view !== 'orders' && view !== 'returns') return;
+    if (view === 'returns') {
+      setLoading(true);
+      loadReturns()
+        .catch(requestError => setError(requestError.message))
+        .finally(() => setLoading(false));
+      return;
+    }
     setLoading(true);
     loadOrders()
       .catch(requestError => setError(requestError.message))
       .finally(() => setLoading(false));
-  }, [view, loadBuyers, loadOrders]);
+  }, [view, loadBuyers, loadOrders, loadReturns]);
 
   const updateDraft = event => setDraft(current => ({ ...current, [event.target.name]: event.target.value }));
 
@@ -126,11 +146,29 @@ export default function AdminDashboard({ user, onLogout }) {
     try {
       if (view === 'products') await loadProducts();
       else if (view === 'buyers') await loadBuyers();
-      else await loadOrders();
+      else if (view === 'orders') await loadOrders();
+      else await loadReturns();
     } catch (requestError) {
       setError(requestError.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const approveReturn = async orderId => {
+    setReturnBusyId(orderId);
+    setError('');
+    setNotice('');
+    try {
+      const result = await apiRequest(`/admin/returns/${orderId}/approve`, { method: 'POST', body: '{}' });
+      setReturns(current => current.map(item => item.id === orderId
+        ? { ...item, ...result.return_request }
+        : item));
+      setNotice(`Return for order #${orderId} is confirmed.`);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setReturnBusyId(null);
     }
   };
 
@@ -140,11 +178,12 @@ export default function AdminDashboard({ user, onLogout }) {
       <div className="admin-account"><div><span className="eyebrow">STORE ADMIN</span><strong>{user.name}</strong></div><button onClick={onLogout}><LogOut size={15}/> Sign out</button></div>
     </header>
     <section className="admin-content">
-      <div className="admin-title-row"><div><span className="eyebrow"><span className="dot"/> CONTROL ROOM</span><h1>Good morning, {user.name.split(' ')[0]}.</h1><p>Manage your catalog, buyer activity, and orders.</p></div><button className="admin-refresh" onClick={refresh} aria-label="Refresh current view"><RefreshCw size={15}/> Refresh</button></div>
+      <div className="admin-title-row"><div><span className="eyebrow"><span className="dot"/> CONTROL ROOM</span><h1>Good morning, {user.name.split(' ')[0]}.</h1><p>Manage your catalog, buyer activity, orders, and returns.</p></div><button className="admin-refresh" onClick={refresh} aria-label="Refresh current view"><RefreshCw size={15}/> Refresh</button></div>
       <nav className="admin-tabs" aria-label="Admin sections">
         <button className={view === 'products' ? 'active' : ''} onClick={() => {setView('products');setError('');setNotice('')}}><Box size={16}/> Products <span>{products.length}</span></button>
         <button className={view === 'buyers' ? 'active' : ''} onClick={() => {setView('buyers');setError('');setNotice('')}}><Users size={16}/> Buyer visits <span>{buyersLoaded ? buyers.length : '…'}</span></button>
         <button className={view === 'orders' ? 'active' : ''} onClick={() => {setView('orders');setError('');setNotice('')}}><ClipboardList size={16}/> Orders <span>{ordersLoaded ? orders.length : '…'}</span></button>
+        <button className={view === 'returns' ? 'active' : ''} onClick={() => {setView('returns');setError('');setNotice('')}}><RotateCcw size={16}/> Returns <span>{returnsLoaded ? returns.filter(item => item.status === 'requested').length : '…'}</span></button>
       </nav>
       {error && <p className="admin-alert error" role="alert">{error}</p>}
       {notice && <p className="admin-alert success" role="status">{notice}</p>}
@@ -177,6 +216,16 @@ export default function AdminDashboard({ user, onLogout }) {
           <td><strong>{order.customer_name}</strong><span className="order-meta">{order.customer_email}</span><span className="order-meta">{order.shipping_address}, {order.city} {order.postal_code}</span></td>
           <td><strong>${Number(order.total).toFixed(2)}</strong></td>
           <td><span className="order-status">Demo successful</span></td>
+        </tr>)}</tbody></table></div>}
+      </section>}
+      {view === 'returns' && <section className="admin-card buyers-card orders-card"><div className="admin-card-heading"><div><span className="eyebrow">RETURN MANAGEMENT</span><h2>Return requests <small>({returns.filter(item => item.status === 'requested').length} pending)</small></h2><p>Review buyer requests and confirm approved returns. Confirmed status appears in the buyer’s order history.</p></div><RotateCcw className="buyers-sort-icon" size={17}/></div>
+        {loading ? <div className="admin-empty">Loading return requests…</div> : returns.length === 0 ? <div className="admin-empty">No return requests have been submitted.</div> : <div className="buyers-table-wrap"><table className="buyers-table orders-table returns-table"><thead><tr><th>Order</th><th>Buyer account</th><th>Items</th><th>Requested</th><th>Status</th><th>Action</th></tr></thead><tbody>{returns.map(request => <tr key={request.id}>
+          <td><strong>#{request.id}</strong><span className="order-meta">Placed {new Date(request.created_at).toLocaleDateString()}</span></td>
+          <td><strong>{request.buyer_name}</strong><span className="order-meta">{request.buyer_email}</span></td>
+          <td><div className="order-item-list">{request.items.map((item, index) => <span key={`${request.id}-${index}`}>{item.name} × {item.quantity}</span>)}</div></td>
+          <td>{new Date(request.requested_at).toLocaleString()}</td>
+          <td><span className={`return-status ${request.status === 'confirmed' ? 'confirmed' : 'requested'}`}>{request.status === 'confirmed' ? 'Return confirmed' : 'Pending approval'}</span>{request.confirmed_at && <span className="order-meta">Confirmed {new Date(request.confirmed_at).toLocaleString()}</span>}</td>
+          <td>{request.status === 'requested' ? <button className="return-approve" onClick={() => approveReturn(request.id)} disabled={returnBusyId === request.id}>{returnBusyId === request.id ? 'Approving…' : 'Approve return'}</button> : <span className="return-complete-label">Approved</span>}</td>
         </tr>)}</tbody></table></div>}
       </section>}
       <p className="admin-footnote"><ShieldNote/> Admin changes are checked by the server. Buyer visit history is recorded when a verified buyer opens the storefront.</p>

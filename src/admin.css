@@ -256,7 +256,8 @@
   .admin-title-row h1 { font-size: 31px; }
   .admin-refresh { padding: 9px; font-size: 0; }
   .admin-refresh svg { width: 17px; }
-  .admin-tabs { gap: 18px; }
+  .admin-tabs { gap: 18px; overflow-x: auto; white-space: nowrap; }
+  .admin-tabs button { flex-shrink: 0; }
   .admin-tabs button { gap: 6px; font-size: 9px; }
   .admin-list-card,.buyers-card { padding: 18px 14px; }
   .admin-product-row { grid-template-columns: 48px minmax(0,1fr) auto; gap: 8px; }
@@ -267,3 +268,10 @@
 }
 
 .orders-table{min-width:980px}.orders-table td{vertical-align:top;white-space:normal}.orders-table td:nth-child(2){min-width:145px}.orders-table td:nth-child(3){min-width:180px}.orders-table td:nth-child(4){min-width:190px}.order-meta{display:block;margin-top:5px;color:var(--muted);font-size:9px;line-height:1.5}.order-item-list{display:grid;gap:6px}.order-status{display:inline-block;padding:6px 8px;background:#e8ecdf;color:#4d5944;font-size:9px;white-space:nowrap}
+.returns-table { min-width: 900px; }
+.return-status { display: inline-block; padding: 6px 8px; font-size: 9px; white-space: nowrap; }
+.return-status.requested { background: #f2eddf; color: #80683f; }
+.return-status.confirmed { background: #e8ecdf; color: #4d5944; }
+.return-approve { border: 0; padding: 8px 10px; background: var(--green); color: white; font-size: 9px; cursor: pointer; white-space: nowrap; }
+.return-approve:disabled { cursor: wait; opacity: .6; }
+.return-complete-label { color: var(--green); font-size: 9px; }
