@@ -1,17 +1,34 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, Heart, Menu, Minus, Plus, Search, ShoppingBag, SlidersHorizontal, X } from 'lucide-react';
 import { categories, photo, products } from './data/products.js';
+
+function readStored(key, fallback) {
+  try {
+    const value = window.localStorage.getItem(key);
+    return value ? JSON.parse(value) : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 function App() {
   const [category, setCategory] = useState('All pieces');
   const [sort, setSort] = useState('Featured');
-  const [cart, setCart] = useState([]);
-  const [favorites, setFavorites] = useState([]);
+  const [cart, setCart] = useState(() => readStored('morrow-cart', []));
+  const [favorites, setFavorites] = useState(() => readStored('morrow-favorites', []));
   const [cartOpen, setCartOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [toast, setToast] = useState('');
+
+  useEffect(() => {
+    window.localStorage.setItem('morrow-cart', JSON.stringify(cart));
+  }, [cart]);
+
+  useEffect(() => {
+    window.localStorage.setItem('morrow-favorites', JSON.stringify(favorites));
+  }, [favorites]);
 
   const visible = useMemo(() => {
     let list = products.filter(p => (category === 'All pieces' || p.category === category) && p.name.toLowerCase().includes(query.toLowerCase()));
