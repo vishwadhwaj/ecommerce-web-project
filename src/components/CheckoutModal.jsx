@@ -80,7 +80,7 @@ export default function CheckoutModal({ total, onClose, onComplete }) {
           <div className="success-icon"><Check size={25}/></div>
           <p className="eyebrow">DEMO PAYMENT APPROVED</p>
           <h3>Thank you, {customer?.name?.split(' ')[0]}.</h3>
-          <p>Your order is confirmed. A confirmation note would be sent to {customer?.email}.</p>
+          <p>Your demo order is confirmed. No payment has been processed. Contact email: {customer?.email}.</p>
           <div className="success-total"><span>Order total</span><strong>${orderTotal}</strong></div>
           <button className="checkout-submit" onClick={onClose}>Continue shopping <ArrowRight size={16}/></button>
         </div>}
