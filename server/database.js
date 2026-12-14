@@ -85,6 +85,13 @@ db.exec(`
     quantity INTEGER NOT NULL CHECK (quantity > 0)
   );
   CREATE INDEX IF NOT EXISTS order_items_order ON order_items(order_id);
+  CREATE TABLE IF NOT EXISTS order_reviews (
+    order_id INTEGER PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
+    rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment TEXT NOT NULL CHECK (length(comment) BETWEEN 1 AND 1000),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
 `);
 
 const productCount = db.prepare('SELECT COUNT(*) AS count FROM products').get().count;

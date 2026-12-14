@@ -484,8 +484,12 @@ app.get('/api/orders', authRequired, (req, res) => {
   const rows = db.prepare(`
     SELECT o.id, o.customer_name, o.customer_email, o.shipping_address, o.city, o.postal_code,
       o.total_cents, o.payment_status, o.created_at,
+      r.rating AS review_rating, r.comment AS review_comment,
+      r.created_at AS review_created_at, r.updated_at AS review_updated_at,
       i.product_name, i.unit_price_cents, i.quantity
-    FROM orders o LEFT JOIN order_items i ON i.order_id = o.id
+    FROM orders o
+    LEFT JOIN order_items i ON i.order_id = o.id
+    LEFT JOIN order_reviews r ON r.order_id = o.id
     WHERE o.user_id = ?
     ORDER BY o.created_at DESC, o.id DESC, i.id ASC
   `).all(req.user.id);
@@ -503,6 +507,12 @@ app.get('/api/orders', authRequired, (req, res) => {
         total: row.total_cents / 100,
         payment_status: row.payment_status,
         created_at: row.created_at,
+        review: row.review_rating == null ? null : {
+          rating: row.review_rating,
+          comment: row.review_comment,
+          created_at: row.review_created_at,
+          updated_at: row.review_updated_at,
+        },
         items: [],
       };
       orders.set(row.id, order);
@@ -514,6 +524,27 @@ app.get('/api/orders', authRequired, (req, res) => {
     });
   }
   res.json({ orders: [...orders.values()] });
+});
+
+app.put('/api/orders/:id/review', authRequired, rateLimit('order-review', 30, 15 * 60_000), (req, res) => {
+  if (req.user.role !== 'buyer') return res.status(403).json({ error: 'Only buyer accounts can review orders.' });
+  const orderId = Number(req.params.id);
+  const rating = Number(req.body.rating);
+  const comment = String(req.body.comment || '').trim();
+  if (!Number.isSafeInteger(orderId) || orderId < 1) return res.status(400).json({ error: 'This order is invalid.' });
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) return res.status(400).json({ error: 'Choose a rating from 1 to 5 stars.' });
+  if (!comment || comment.length > 1000) return res.status(400).json({ error: 'Enter a comment up to 1,000 characters.' });
+
+  const order = db.prepare(`SELECT id FROM orders
+    WHERE id = ? AND user_id = ? AND payment_status = 'demo_success'`).get(orderId, req.user.id);
+  if (!order) return res.status(404).json({ error: 'Completed order not found.' });
+  const now = nowIso();
+  db.prepare(`INSERT INTO order_reviews (order_id, rating, comment, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(order_id) DO UPDATE SET rating = excluded.rating, comment = excluded.comment, updated_at = excluded.updated_at`)
+    .run(orderId, rating, comment, now, now);
+  const review = db.prepare('SELECT rating, comment, created_at, updated_at FROM order_reviews WHERE order_id = ?').get(orderId);
+  res.json({ review });
 });
 
 app.post('/api/orders', authRequired, (req, res) => {
@@ -593,7 +624,41 @@ app.post('/api/orders', authRequired, (req, res) => {
 });
 
 app.get('/api/products', (req, res) => {
-  res.json(db.prepare('SELECT id, name, category, price, color, image, tag FROM products ORDER BY id ASC').all());
+  const products = db.prepare('SELECT id, name, category, price, color, image, tag FROM products ORDER BY id ASC').all();
+  const summaries = db.prepare(`
+    SELECT i.product_id, COUNT(*) AS review_count, AVG(r.rating) AS rating_average
+    FROM order_reviews r
+    JOIN orders o ON o.id = r.order_id
+    JOIN users u ON u.id = o.user_id
+    JOIN order_items i ON i.order_id = o.id
+    WHERE u.role = 'buyer'
+    GROUP BY i.product_id
+  `).all();
+  const summariesByProduct = new Map(summaries.map(summary => [summary.product_id, summary]));
+  const reviewRows = db.prepare(`
+    SELECT i.product_id, r.rating, r.comment, r.updated_at
+    FROM order_reviews r
+    JOIN orders o ON o.id = r.order_id
+    JOIN users u ON u.id = o.user_id
+    JOIN order_items i ON i.order_id = o.id
+    WHERE u.role = 'buyer'
+    ORDER BY r.updated_at DESC
+  `).all();
+  const reviewsByProduct = new Map();
+  for (const review of reviewRows) {
+    const list = reviewsByProduct.get(review.product_id) || [];
+    if (list.length < 2) list.push({ rating: review.rating, comment: review.comment, updated_at: review.updated_at });
+    reviewsByProduct.set(review.product_id, list);
+  }
+  res.json(products.map(product => {
+    const summary = summariesByProduct.get(product.id);
+    return {
+      ...product,
+      review_count: summary?.review_count || 0,
+      rating_average: summary ? Math.round(summary.rating_average * 10) / 10 : null,
+      reviews: reviewsByProduct.get(product.id) || [],
+    };
+  }));
 });
 
 function validateProduct(body) {
