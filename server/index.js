@@ -671,30 +671,34 @@ app.get('/api/products', (req, res) => {
     GROUP BY i.product_id
   `).all();
   const summariesByProduct = new Map(summaries.map(summary => [summary.product_id, summary]));
-  const reviewRows = db.prepare(`
-    SELECT i.product_id, r.rating, r.comment, r.updated_at
-    FROM order_item_reviews r
-    JOIN order_items i ON i.id = r.order_item_id
-    JOIN orders o ON o.id = i.order_id
-    JOIN users u ON u.id = o.user_id
-    WHERE u.role = 'buyer'
-    ORDER BY r.updated_at DESC
-  `).all();
-  const reviewsByProduct = new Map();
-  for (const review of reviewRows) {
-    const list = reviewsByProduct.get(review.product_id) || [];
-    if (list.length < 2) list.push({ rating: review.rating, comment: review.comment, updated_at: review.updated_at });
-    reviewsByProduct.set(review.product_id, list);
-  }
   res.json(products.map(product => {
     const summary = summariesByProduct.get(product.id);
     return {
       ...product,
       review_count: summary?.review_count || 0,
       rating_average: summary ? Math.round(summary.rating_average * 10) / 10 : null,
-      reviews: reviewsByProduct.get(product.id) || [],
     };
   }));
+});
+
+app.get('/api/products/:id/reviews', (req, res) => {
+  const productId = Number(req.params.id);
+  if (!Number.isSafeInteger(productId) || productId < 1) return res.status(400).json({ error: 'This product is invalid.' });
+  const product = db.prepare('SELECT id FROM products WHERE id = ?').get(productId);
+  if (!product) return res.status(404).json({ error: 'Product not found.' });
+  const reviews = db.prepare(`
+    SELECT r.rating, r.comment, r.updated_at
+    FROM order_item_reviews r
+    JOIN order_items i ON i.id = r.order_item_id
+    JOIN orders o ON o.id = i.order_id
+    JOIN users u ON u.id = o.user_id
+    WHERE i.product_id = ? AND u.role = 'buyer'
+    ORDER BY r.updated_at DESC
+  `).all(productId);
+  const ratingAverage = reviews.length
+    ? Math.round(reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length * 10) / 10
+    : null;
+  res.json({ review_count: reviews.length, rating_average: ratingAverage, reviews });
 });
 
 function validateProduct(body) {
