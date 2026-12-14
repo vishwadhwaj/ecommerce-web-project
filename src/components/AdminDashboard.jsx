@@ -8,7 +8,7 @@ const emptyProduct = { name: '', category: 'Home', price: '', color: '', image: 
 export default function AdminDashboard({ user, onLogout }) {
   const [view, setView] = useState('products');
   const [products, setProducts] = useState([]);
-  const [buyers, setBuyers] = useState([]);
+  const [users, setUsers] = useState([]);
   const [draft, setDraft] = useState(emptyProduct);
   const [editingId, setEditingId] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -21,9 +21,9 @@ export default function AdminDashboard({ user, onLogout }) {
     setProducts(result);
   }, []);
 
-  const loadBuyers = useCallback(async () => {
-    const result = await apiRequest('/admin/buyers');
-    setBuyers(result);
+  const loadUsers = useCallback(async () => {
+    const result = await apiRequest('/admin/users');
+    setUsers(result);
   }, []);
 
   useEffect(() => {
@@ -33,12 +33,12 @@ export default function AdminDashboard({ user, onLogout }) {
   }, [loadProducts]);
 
   useEffect(() => {
-    if (view !== 'buyers') return;
+    if (view !== 'users') return;
     setLoading(true);
-    loadBuyers()
+    loadUsers()
       .catch(requestError => setError(requestError.message))
       .finally(() => setLoading(false));
-  }, [view, loadBuyers]);
+  }, [view, loadUsers]);
 
   const updateDraft = event => setDraft(current => ({ ...current, [event.target.name]: event.target.value }));
 
@@ -100,7 +100,7 @@ export default function AdminDashboard({ user, onLogout }) {
     setError('');
     try {
       if (view === 'products') await loadProducts();
-      else await loadBuyers();
+      else await loadUsers();
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -117,7 +117,7 @@ export default function AdminDashboard({ user, onLogout }) {
       <div className="admin-title-row"><div><span className="eyebrow"><span className="dot"/> CONTROL ROOM</span><h1>Good morning, {user.name.split(' ')[0]}.</h1><p>Manage your pieces and see who’s been browsing.</p></div><button className="admin-refresh" onClick={refresh} aria-label="Refresh current view"><RefreshCw size={15}/> Refresh</button></div>
       <nav className="admin-tabs" aria-label="Admin sections">
         <button className={view === 'products' ? 'active' : ''} onClick={() => {setView('products');setError('');setNotice('')}}><Box size={16}/> Products <span>{products.length}</span></button>
-        <button className={view === 'buyers' ? 'active' : ''} onClick={() => {setView('buyers');setError('');setNotice('')}}><Users size={16}/> Buyer visits <span>{buyers.length}</span></button>
+        <button className={view === 'users' ? 'active' : ''} onClick={() => {setView('users');setError('');setNotice('')}}><Users size={16}/> Registered users <span>{users.length}</span></button>
       </nav>
       {error && <p className="admin-alert error" role="alert">{error}</p>}
       {notice && <p className="admin-alert success" role="status">{notice}</p>}
@@ -139,8 +139,8 @@ export default function AdminDashboard({ user, onLogout }) {
         </section>
       </div>}
 
-      {view === 'buyers' && <section className="admin-card buyers-card"><div className="admin-card-heading"><div><span className="eyebrow">REGISTERED BUYERS</span><h2>Recent store visits <small>({buyers.length})</small></h2><p>Only signed-in buyers are counted. No IP addresses are collected.</p></div><ArrowDown className="buyers-sort-icon" size={17}/></div>
-        {loading ? <div className="admin-empty">Loading buyer visits…</div> : buyers.length === 0 ? <div className="admin-empty">No registered buyers have visited the storefront yet.</div> : <div className="buyers-table-wrap"><table className="buyers-table"><thead><tr><th>Buyer</th><th>Email</th><th>Visits</th><th>Last visited</th></tr></thead><tbody>{buyers.map(buyer => <tr key={buyer.id}><td>{buyer.name}</td><td>{buyer.email}</td><td>{buyer.visit_count}</td><td>{new Date(buyer.last_visited_at).toLocaleString()}</td></tr>)}</tbody></table></div>}
+      {view === 'users' && <section className="admin-card buyers-card"><div className="admin-card-heading"><div><span className="eyebrow">ACCOUNT DIRECTORY</span><h2>All registered users <small>({users.length})</small></h2><p>Includes pending verification accounts and users who have not visited the storefront.</p></div><ArrowDown className="buyers-sort-icon" size={17}/></div>
+        {loading ? <div className="admin-empty">Loading user records…</div> : users.length === 0 ? <div className="admin-empty">No registered accounts were found.</div> : <div className="buyers-table-wrap"><table className="buyers-table"><thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Role</th><th>Email status</th><th>Visits</th><th>Last visited</th><th>Registered</th></tr></thead><tbody>{users.map(account => <tr key={account.id}><td>{account.id}</td><td>{account.name}</td><td>{account.email}</td><td>{account.role}</td><td>{account.email_verified ? 'Verified' : 'Pending'}</td><td>{account.visit_count}</td><td>{account.last_visited_at ? new Date(account.last_visited_at).toLocaleString() : '—'}</td><td>{new Date(account.created_at).toLocaleDateString()}</td></tr>)}</tbody></table></div>}
       </section>}
       <p className="admin-footnote"><ShieldNote/> Admin changes are checked by the server. Buyer visit history is recorded when a verified buyer opens the storefront.</p>
     </section>
