@@ -1,0 +1,379 @@
+import { createHmac, createHash, randomBytes, randomInt, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import nodemailer from 'nodemailer';
+import { db, publicUser } from './database.js';
+
+const scrypt = promisify(scryptCallback);
+const here = path.dirname(fileURLToPath(import.meta.url));
+const projectRoot = path.resolve(here, '..');
+const isProduction = process.env.NODE_ENV === 'production';
+
+function loadLocalEnv() {
+  const envFile = path.join(projectRoot, '.env');
+  if (!existsSync(envFile)) return;
+  for (const line of readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const splitAt = trimmed.indexOf('=');
+    if (splitAt < 1) continue;
+    const key = trimmed.slice(0, splitAt).trim();
+    let value = trimmed.slice(splitAt + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    if (!process.env[key]) process.env[key] = value;
+  }
+}
+loadLocalEnv();
+
+function getSessionSecret() {
+  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
+  if (isProduction) throw new Error('SESSION_SECRET must be set in production.');
+  const secretPath = path.join(projectRoot, 'data', 'session-secret');
+  if (existsSync(secretPath)) return readFileSync(secretPath, 'utf8').trim();
+  const secret = randomBytes(48).toString('hex');
+  writeFileSync(secretPath, secret, { mode: 0o600, flag: 'wx' });
+  return secret;
+}
+const sessionSecret = getSessionSecret();
+
+const smtpValues = ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM'].map(name => process.env[name] || '');
+const smtpConfigured = smtpValues.every(Boolean) && !smtpValues.some(value => /example\.com|your-address|replace-with|your-smtp/i.test(value));
+const mailer = smtpConfigured
+  ? nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT || 587),
+      secure: process.env.SMTP_SECURE === 'true',
+      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+    })
+  : null;
+
+const app = express();
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  next();
+});
+app.use(express.json({ limit: '32kb' }));
+
+const nowIso = () => new Date().toISOString();
+const normalizeEmail = email => String(email || '').trim().toLowerCase();
+const hashToken = token => createHash('sha256').update(token).digest('hex');
+const otpDigest = (email, code) => createHmac('sha256', sessionSecret).update(`${email}:${code}`).digest('hex');
+const readCookie = (req, name) => {
+  const prefix = `${name}=`;
+  const item = (req.headers.cookie || '').split(';').map(value => value.trim()).find(value => value.startsWith(prefix));
+  return item ? decodeURIComponent(item.slice(prefix.length)) : null;
+};
+const setSessionCookie = (res, token, maxAge) => {
+  const secure = isProduction ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `morrow_session=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure}`);
+};
+const clearSessionCookie = res => {
+  const secure = isProduction ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `morrow_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
+};
+
+async function hashPassword(password) {
+  const salt = randomBytes(16).toString('hex');
+  const derived = await scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 });
+  return `${salt}:${derived.toString('hex')}`;
+}
+
+async function verifyPassword(password, stored) {
+  const [salt, expectedHex] = String(stored || '').split(':');
+  if (!salt || !expectedHex) return false;
+  const expected = Buffer.from(expectedHex, 'hex');
+  const actual = await scrypt(password, salt, expected.length, { N: 16384, r: 8, p: 1 });
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+function createSession(userId, res) {
+  const token = randomBytes(32).toString('base64url');
+  const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+  db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now());
+  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(hashToken(token), userId, expiresAt);
+  setSessionCookie(res, token, 7 * 24 * 60 * 60);
+}
+
+function authRequired(req, res, next) {
+  const token = readCookie(req, 'morrow_session');
+  if (!token) return res.status(401).json({ error: 'Please sign in to continue.' });
+  const session = db.prepare(`
+    SELECT u.id, u.name, u.email, u.role
+    FROM sessions s JOIN users u ON u.id = s.user_id
+    WHERE s.token_hash = ? AND s.expires_at > ?
+  `).get(hashToken(token), Date.now());
+  if (!session) {
+    clearSessionCookie(res);
+    return res.status(401).json({ error: 'Your session has expired. Please sign in again.' });
+  }
+  req.user = session;
+  next();
+}
+
+function adminRequired(req, res, next) {
+  if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Admin access is required.' });
+  next();
+}
+
+const requestCounts = new Map();
+function limitRequests(key, limit, windowMs) {
+  const now = Date.now();
+  const previous = requestCounts.get(key);
+  if (!previous || previous.resetAt <= now) {
+    requestCounts.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  previous.count += 1;
+  return previous.count <= limit;
+}
+
+function rateLimit(keyPrefix, limit, windowMs) {
+  return (req, res, next) => {
+    const key = `${keyPrefix}:${req.ip}`;
+    if (!limitRequests(key, limit, windowMs)) return res.status(429).json({ error: 'Too many attempts. Please wait a little and try again.' });
+    next();
+  };
+}
+
+async function deliverVerificationCode(email, code) {
+  if (!mailer) {
+    const error = new Error('Email delivery is not configured. Add SMTP settings to the local .env file.');
+    error.status = 503;
+    throw error;
+  }
+  await mailer.sendMail({
+    from: process.env.SMTP_FROM,
+    to: email,
+    subject: 'Your Morrow verification code',
+    text: `Your Morrow verification code is ${code}. It expires in 10 minutes. If you did not request it, you can ignore this email.`,
+    html: `<div style="font-family:Arial,sans-serif;color:#252722;max-width:480px;margin:auto;padding:28px"><p style="letter-spacing:3px;color:#606b55;font-size:12px">MORROW</p><h1 style="font-weight:400">Verify your email</h1><p>Enter this code to finish creating your account:</p><p style="font-size:32px;letter-spacing:8px;font-weight:600">${code}</p><p style="color:#777">The code expires in 10 minutes. If you did not request it, ignore this message.</p></div>`,
+  });
+}
+
+async function issueCode(email) {
+  const previous = db.prepare('SELECT sent_at FROM email_otps WHERE email = ?').get(email);
+  if (previous && Date.now() - previous.sent_at < 60_000) {
+    const error = new Error('Please wait one minute before requesting another code.');
+    error.status = 429;
+    throw error;
+  }
+  const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+  db.prepare(`INSERT INTO email_otps (email, code_hash, expires_at, attempts, sent_at)
+    VALUES (?, ?, ?, 0, ?) ON CONFLICT(email) DO UPDATE SET
+    code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0, sent_at = excluded.sent_at`)
+    .run(email, otpDigest(email, code), Date.now() + 10 * 60_000, Date.now());
+  try {
+    await deliverVerificationCode(email, code);
+  } catch (error) {
+    db.prepare('DELETE FROM email_otps WHERE email = ?').run(email);
+    throw error;
+  }
+}
+
+async function bootstrapAdmin() {
+  const email = normalizeEmail(process.env.ADMIN_EMAIL);
+  const password = process.env.ADMIN_PASSWORD || '';
+  if (!email && !password) {
+    console.warn('Admin account is not configured. Set ADMIN_EMAIL and ADMIN_PASSWORD in .env.');
+    return;
+  }
+  if (!email || password.length < 12) {
+    throw new Error('Set ADMIN_EMAIL and an ADMIN_PASSWORD of at least 12 characters in .env.');
+  }
+  if (email === 'admin@example.com' || password.includes('replace-with')) {
+    throw new Error('Replace the sample admin email and password in .env before starting the app.');
+  }
+  const existing = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  const anotherAdmin = db.prepare("SELECT id FROM users WHERE role = 'admin' AND email <> ?").get(email);
+  if (anotherAdmin) throw new Error('Only one admin account is supported. Remove the extra admin before starting.');
+  const passwordHash = await hashPassword(password);
+  if (existing && existing.role !== 'admin') {
+    throw new Error('ADMIN_EMAIL already belongs to a buyer. Choose an unused address for the admin account.');
+  }
+  if (existing) {
+    db.prepare('UPDATE users SET name = ?, password_hash = ?, email_verified = 1 WHERE id = ?').run(process.env.ADMIN_NAME || 'Store Admin', passwordHash, existing.id);
+  } else {
+    db.prepare(`INSERT INTO users (name, email, password_hash, role, email_verified, created_at)
+      VALUES (?, ?, ?, 'admin', 1, ?)`)
+      .run(process.env.ADMIN_NAME || 'Store Admin', email, passwordHash, nowIso());
+  }
+}
+
+await bootstrapAdmin();
+
+app.post('/api/auth/register', rateLimit('register', 8, 15 * 60_000), async (req, res) => {
+  const name = String(req.body.name || '').trim();
+  const email = normalizeEmail(req.body.email);
+  const password = String(req.body.password || '');
+  if (name.length < 2 || name.length > 100) return res.status(400).json({ error: 'Enter a name between 2 and 100 characters.' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+  if (password.length < 10 || password.length > 200) return res.status(400).json({ error: 'Use a password between 10 and 200 characters.' });
+
+  const existing = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  if (existing?.email_verified) return res.status(409).json({ error: 'An account with that email already exists. Try signing in.' });
+  const passwordHash = await hashPassword(password);
+  if (existing) {
+    db.prepare("UPDATE users SET name = ?, password_hash = ?, role = 'buyer' WHERE id = ?").run(name, passwordHash, existing.id);
+  } else {
+    db.prepare(`INSERT INTO users (name, email, password_hash, role, email_verified, created_at)
+      VALUES (?, ?, ?, 'buyer', 0, ?)`)
+      .run(name, email, passwordHash, nowIso());
+  }
+  try {
+    await issueCode(email);
+    res.status(202).json({ message: 'A verification code has been sent to your email.', email });
+  } catch (error) {
+    res.status(error.status || 503).json({ error: error.message || 'Could not send a verification email.' });
+  }
+});
+
+app.post('/api/auth/resend-otp', rateLimit('resend', 5, 15 * 60_000), async (req, res) => {
+  const email = normalizeEmail(req.body.email);
+  const user = db.prepare('SELECT email_verified FROM users WHERE email = ?').get(email);
+  if (!user || user.email_verified) return res.status(400).json({ error: 'There is no account waiting for verification at that address.' });
+  try {
+    await issueCode(email);
+    res.status(202).json({ message: 'A fresh verification code has been sent.' });
+  } catch (error) {
+    res.status(error.status || 503).json({ error: error.message || 'Could not send a verification email.' });
+  }
+});
+
+app.post('/api/auth/verify-email', rateLimit('verify', 12, 15 * 60_000), async (req, res) => {
+  const email = normalizeEmail(req.body.email);
+  const code = String(req.body.code || '').trim();
+  const record = db.prepare('SELECT * FROM email_otps WHERE email = ?').get(email);
+  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  if (!record || !user || record.expires_at < Date.now()) {
+    db.prepare('DELETE FROM email_otps WHERE email = ?').run(email);
+    return res.status(400).json({ error: 'That code has expired. Request a new one.' });
+  }
+  if (!/^\d{6}$/.test(code)) return res.status(400).json({ error: 'Enter the six-digit code from your email.' });
+  const actual = Buffer.from(otpDigest(email, code), 'hex');
+  const expected = Buffer.from(record.code_hash, 'hex');
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+    if (record.attempts >= 4) db.prepare('DELETE FROM email_otps WHERE email = ?').run(email);
+    else db.prepare('UPDATE email_otps SET attempts = attempts + 1 WHERE email = ?').run(email);
+    return res.status(400).json({ error: 'That code is not correct.' });
+  }
+  db.prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(user.id);
+  db.prepare('DELETE FROM email_otps WHERE email = ?').run(email);
+  createSession(user.id, res);
+  res.json({ user: publicUser({ ...user, email_verified: 1 }) });
+});
+
+app.post('/api/auth/login', rateLimit('login', 10, 15 * 60_000), async (req, res) => {
+  const email = normalizeEmail(req.body.email);
+  const password = String(req.body.password || '');
+  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  if (!user || !(await verifyPassword(password, user.password_hash))) {
+    return res.status(401).json({ error: 'Email or password is incorrect.' });
+  }
+  if (!user.email_verified) return res.status(403).json({ error: 'Verify your email before signing in.', code: 'EMAIL_NOT_VERIFIED', email });
+  createSession(user.id, res);
+  res.json({ user: publicUser(user) });
+});
+
+app.get('/api/auth/me', authRequired, (req, res) => res.json({ user: publicUser(req.user) }));
+
+app.post('/api/auth/logout', (req, res) => {
+  const token = readCookie(req, 'morrow_session');
+  if (token) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(token));
+  clearSessionCookie(res);
+  res.json({ ok: true });
+});
+
+app.post('/api/visits', authRequired, (req, res) => {
+  if (req.user.role === 'buyer') {
+    const lastVisit = db.prepare('SELECT visited_at FROM buyer_visits WHERE user_id = ? ORDER BY id DESC LIMIT 1').get(req.user.id);
+    if (!lastVisit || Date.now() - Date.parse(lastVisit.visited_at) >= 30 * 60_000) {
+      db.prepare('INSERT INTO buyer_visits (user_id, visited_at) VALUES (?, ?)').run(req.user.id, nowIso());
+    }
+  }
+  res.status(201).json({ ok: true });
+});
+
+app.get('/api/products', (req, res) => {
+  res.json(db.prepare('SELECT id, name, category, price, color, image, tag FROM products ORDER BY id ASC').all());
+});
+
+function validateProduct(body) {
+  const name = String(body.name || '').trim();
+  const category = String(body.category || '').trim();
+  const color = String(body.color || '').trim();
+  const image = String(body.image || '').trim();
+  const price = Number(body.price);
+  const tag = String(body.tag || '').trim().slice(0, 40) || null;
+  if (!name || name.length > 120) return { error: 'Product name is required and must be under 120 characters.' };
+  if (!['Home', 'Textiles', 'Accessories'].includes(category)) return { error: 'Choose a valid product category.' };
+  if (!Number.isFinite(price) || price < 0 || price > 100_000) return { error: 'Enter a valid product price.' };
+  if (!color || color.length > 80) return { error: 'Enter a product color.' };
+  if (!/^https:\/\//i.test(image) && !/^photo-[\w-]+$/.test(image)) return { error: 'Use an HTTPS image URL or an Unsplash photo ID.' };
+  return { product: { name, category, price, color, image, tag } };
+}
+
+app.post('/api/admin/products', authRequired, adminRequired, (req, res) => {
+  const result = validateProduct(req.body);
+  if (result.error) return res.status(400).json({ error: result.error });
+  const { name, category, price, color, image, tag } = result.product;
+  const inserted = db.prepare('INSERT INTO products (name, category, price, color, image, tag) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(name, category, price, color, image, tag);
+  res.status(201).json(db.prepare('SELECT id, name, category, price, color, image, tag FROM products WHERE id = ?').get(inserted.lastInsertRowid));
+});
+
+app.put('/api/admin/products/:id', authRequired, adminRequired, (req, res) => {
+  const id = Number(req.params.id);
+  const result = validateProduct(req.body);
+  if (!Number.isSafeInteger(id) || result.error) return res.status(400).json({ error: result.error || 'Invalid product id.' });
+  const { name, category, price, color, image, tag } = result.product;
+  const update = db.prepare('UPDATE products SET name = ?, category = ?, price = ?, color = ?, image = ?, tag = ? WHERE id = ?')
+    .run(name, category, price, color, image, tag, id);
+  if (!update.changes) return res.status(404).json({ error: 'Product not found.' });
+  res.json(db.prepare('SELECT id, name, category, price, color, image, tag FROM products WHERE id = ?').get(id));
+});
+
+app.delete('/api/admin/products/:id', authRequired, adminRequired, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id)) return res.status(400).json({ error: 'Invalid product id.' });
+  const deleted = db.prepare('DELETE FROM products WHERE id = ?').run(id);
+  if (!deleted.changes) return res.status(404).json({ error: 'Product not found.' });
+  res.status(204).end();
+});
+
+app.get('/api/admin/buyers', authRequired, adminRequired, (req, res) => {
+  const buyers = db.prepare(`
+    SELECT u.id, u.name, u.email, COUNT(v.id) AS visit_count, MAX(v.visited_at) AS last_visited_at
+    FROM users u JOIN buyer_visits v ON v.user_id = u.id
+    WHERE u.role = 'buyer'
+    GROUP BY u.id
+    ORDER BY last_visited_at DESC
+  `).all();
+  res.json(buyers);
+});
+
+const apiErrorHandler = (error, req, res, next) => {
+  console.error(error);
+  if (res.headersSent) return next(error);
+  res.status(error.status || 500).json({ error: error.status ? error.message : 'Something went wrong. Please try again.' });
+};
+app.use('/api', apiErrorHandler);
+
+if (isProduction) {
+  const distPath = path.join(projectRoot, 'dist');
+  app.use(express.static(distPath));
+  app.get(/.*/, (req, res) => res.sendFile(path.join(distPath, 'index.html')));
+}
+
+const port = Number(process.env.API_PORT || 3001);
+app.listen(port, () => {
+  console.log(`Morrow API listening on http://localhost:${port}`);
+  if (!mailer) console.warn('SMTP is not configured. Email registration will remain disabled until SMTP values are added to .env.');
+});

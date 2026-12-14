@@ -1,0 +1,65 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+import { products as starterProducts } from '../src/data/products.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const dataDir = path.resolve(here, '../data');
+mkdirSync(dataDir, { recursive: true });
+
+export const db = new DatabaseSync(path.join(dataDir, 'morrow.sqlite'));
+db.exec('PRAGMA foreign_keys = ON;');
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'buyer' CHECK (role IN ('admin', 'buyer')),
+    email_verified INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS one_admin_only ON users(role) WHERE role = 'admin';
+  CREATE TABLE IF NOT EXISTS email_otps (
+    email TEXT PRIMARY KEY COLLATE NOCASE,
+    code_hash TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    sent_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    price REAL NOT NULL CHECK (price >= 0),
+    color TEXT NOT NULL,
+    image TEXT NOT NULL,
+    tag TEXT
+  );
+  CREATE TABLE IF NOT EXISTS buyer_visits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    visited_at TEXT NOT NULL
+  );
+`);
+
+const productCount = db.prepare('SELECT COUNT(*) AS count FROM products').get().count;
+if (productCount === 0) {
+  const addProduct = db.prepare(`
+    INSERT INTO products (name, category, price, color, image, tag)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  for (const product of starterProducts) {
+    addProduct.run(product.name, product.category, product.price, product.color, product.image, product.tag ?? null);
+  }
+}
+
+export function publicUser(user) {
+  return { id: user.id, name: user.name, email: user.email, role: user.role };
+}
