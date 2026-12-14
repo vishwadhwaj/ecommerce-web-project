@@ -218,6 +218,8 @@
 
 .header-user { color: var(--muted); font-size: 10px; }
 .signout-button { border: 0; border-bottom: 1px solid var(--line); padding: 3px 0; background: transparent; color: var(--muted); font-size: 9px; cursor: pointer; }
+.buyer-header-sticky { position: sticky; top: 0; z-index: 8; }
+.buyer-header-sticky .search-bar { top: 100%; }
 
 @media (max-width: 560px) {
   .header-user { display: none; }

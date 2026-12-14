@@ -87,6 +87,7 @@ function App({ user, onLogout }) {
 
   return <>
     <div className="announcement">A slower kind of shopping. <span>Complimentary shipping on orders over $75</span> <ArrowRight size={13}/></div>
+    <div className="buyer-header-sticky">
     <header className="header">
       <button className="icon-btn mobile-menu" aria-label="Open menu" onClick={() => setMobileOpen(!mobileOpen)}><Menu size={21}/></button>
       <nav className={`nav ${mobileOpen ? 'nav-open' : ''}`}><a href="#shop" onClick={() => {setCategory('All pieces'); setMobileOpen(false)}}>Shop all</a><a href="#shop" onClick={() => {setCategory('Home'); setMobileOpen(false)}}>Home</a><a href="#shop" onClick={() => {setCategory('Textiles'); setMobileOpen(false)}}>Textiles</a><a href="#story" onClick={() => setMobileOpen(false)}>Our story</a></nav>
@@ -94,6 +95,7 @@ function App({ user, onLogout }) {
       <div className="header-actions"><span className="header-user">Hi, {user.name.split(' ')[0]}</span><button className="signout-button" onClick={onLogout}>Sign out</button><button className="icon-btn search-toggle" aria-label="Search" onClick={() => setSearchOpen(!searchOpen)}><Search size={19}/></button><button className="bag-button" onClick={() => setCartOpen(true)}>Bag <span>({cartCount})</span><ShoppingBag size={18}/></button></div>
     </header>
     {searchOpen && <div className="search-bar"><Search size={18}/><input autoFocus aria-label="Search products" placeholder="Search thoughtful things..." value={query} onChange={e => {setQuery(e.target.value); document.getElementById('shop')?.scrollIntoView({behavior:'smooth'})}}/><button className="icon-btn" aria-label="Clear search" onClick={() => {setSearchOpen(false); setQuery('')}}><X size={18}/></button></div>}
+    </div>
 
     <main id="top">
       {!isSearchResults && <section className="hero">
