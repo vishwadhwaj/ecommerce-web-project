@@ -9,10 +9,9 @@ A responsive React storefront with an Express API, buyer and admin accounts, ema
 
 ## Local setup
 
-1. Copy `.env.example` to `.env`.
-2. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env`. The admin password must be at least 12 characters. Keep `.env` private and do not commit it.
-3. For Gmail or Google Workspace, set `SMTP_USER` and `SMTP_FROM` to your Google address and `SMTP_PASS` to a Google App Password. Do not use your normal Google password. Keep SMTP credentials only in `.env`.
-4. Install packages and start the app:
+1. Create a local `.env` file. Add `ADMIN_EMAIL` and `ADMIN_PASSWORD` (at least 12 characters). Keep `.env` private and do not commit it.
+2. For Gmail or Google Workspace, set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_SECURE=false`, `SMTP_USER` and `SMTP_FROM` to your Google address, and `SMTP_PASS` to a Google App Password. Do not use your normal Google password. Keep SMTP credentials only in `.env`.
+3. Install packages and start the app:
 
    ```powershell
    npm.cmd install
@@ -28,42 +27,52 @@ The dev command starts both the API and Vite. Vite opens the storefront in your 
 - Admins can create, edit, and delete products, and view verified buyers who have visited the storefront.
 - Visit reporting counts authenticated buyer page visits and does not store IP addresses.
 
-## Free internet deployment (Oracle Cloud VM)
+## Free internet deployment without a card
 
-This app uses SQLite, so the database needs a persistent filesystem. The included Docker Compose setup runs the frontend and API together, saves SQLite in `./data`, and puts Caddy in front for HTTPS. A free Oracle Cloud VM is one way to keep that filesystem without changing the database layer. Oracle Free Tier signup uses payment-card verification; Oracle says the card is not charged unless you upgrade. Free VM capacity varies by region, and idle free instances can be reclaimed, so this is best suited to a demo or hobby deployment.
+This app can run on [Weeny Cloud’s free plan](https://weeny.cloud/free), which does not require a payment card. It supports this React/Vite + Express layout and provides a persistent Linux disk. The app stores SQLite under `WEENY_DATA_DIR` when the host supplies it, so user accounts, products, orders, reviews, and returns survive redeployments.
 
-1. Create an [Oracle Cloud Free Tier account](https://www.oracle.com/cloud/free/) and an Ubuntu Ampere A1 VM in the account’s home region. Give it a public IP and add inbound TCP rules for ports `80` and `443`. Restrict SSH port `22` to your own IP address.
-2. Create a free hostname at [DuckDNS](https://www.duckdns.org/) and point it to the VM’s public IP.
-3. Install Docker Engine and the Docker Compose plugin on the VM using Docker’s [Ubuntu installation guide](https://docs.docker.com/engine/install/ubuntu/).
-4. Push the latest project commits to GitHub, then clone the repository onto the VM:
+The free server sleeps after 30 minutes without traffic, so the first visit after idle can be slow. It has 1 GB RAM and a 50 GB monthly outbound allowance, and the free URL includes Weeny branding. Backups are periodic; keep your own database export for important records. This tier is suitable for a demo or hobby storefront rather than a store with an uptime guarantee.
 
-   ```bash
-   git clone https://github.com/vishwadhwaj/ecommerce-web-project.git
-   cd ecommerce-web-project
+1. Create a free account at [Weeny Cloud](https://weeny.cloud/). Sign in and create a free server with the Weeny CLI:
+
+   ```powershell
+   npx --yes weeny-cloud login
+   npx --yes weeny-cloud create
    ```
 
-5. Create the deployment environment file and edit its values:
+   Complete the browser approval prompted by `login`. The server can be created on the free plan without entering card details.
 
-   ```bash
-   cp production.env.sample .env
-   nano .env
+2. Before the first deploy, add these app environment variables in the Weeny dashboard (or with Weeny's encrypted `weeny env` command): `NODE_ENV=production`, `PORT=3001`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (at least 12 characters), `SESSION_SECRET`, `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_SECURE=false`, `SMTP_USER`, `SMTP_PASS` (Google App Password), and `SMTP_FROM`. Generate a unique session secret locally with `node -p "require('node:crypto').randomBytes(48).toString('hex')"`. Keep all secret values in Weeny's app environment; do not put them in source code, `.env` uploads, or `VITE_*` variables.
+
+   To use Weeny's encrypted CLI environment, open an SSH session:
+
+   ```powershell
+   npx --yes weeny-cloud ssh
    ```
 
-   Set `APP_DOMAIN` to your DuckDNS hostname, choose a unique admin password, and enter the Gmail/Workspace SMTP values used for OTP and password reset emails. Generate a session secret with `openssl rand -hex 48`. Keep `.env` private.
-6. Open ports `80`, `443`, and `443/udp` in the VM firewall, then build and start the services:
+   In the server shell, set non-secret values there, and enter secrets in the dashboard so they are not saved in terminal history:
 
    ```bash
-   sudo ufw allow OpenSSH
-   sudo ufw allow 80,443/tcp
-   sudo ufw allow 443/udp
-   sudo ufw enable
-   sudo docker compose up -d --build
+   weeny env morrow-storefront NODE_ENV=production PORT=3001 SMTP_HOST=smtp.gmail.com SMTP_PORT=587 SMTP_SECURE=false
+   exit
    ```
 
-7. Wait for Caddy to issue the HTTPS certificate, then visit `https://<your-duckdns-hostname>`. The admin account is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD` at startup. To view startup logs, run `sudo docker compose logs -f storefront`.
+   Add the remaining variables (`ADMIN_EMAIL`, `ADMIN_PASSWORD`, `SESSION_SECRET`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM`) as encrypted values in the app's Environment settings in the Weeny dashboard.
 
-The bind mount `./data:/app/data` preserves users, products, reviews, returns, orders, and sessions across container rebuilds. Back up the VM’s `data/` directory regularly. For updates, pull the pushed commits and run `sudo docker compose up -d --build` again.
+3. From the project folder on your computer, deploy the app:
 
-Oracle’s [Always Free resource guide](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) lists the current compute and storage allowances and explains the idle-instance reclamation policy. Caddy’s [automatic HTTPS](https://caddyserver.com/docs/automatic-https) handles certificate issuance and renewal once the hostname resolves to the VM and ports 80/443 are reachable.
+   ```powershell
+   npx --yes weeny-cloud push . morrow-storefront --port 3001 --build "npm ci && npm run build" -- npm start
+   ```
+
+   The build runs on the server. If it exceeds the free server’s memory, use Weeny’s documented local-build approach for Vite or deploy after the server is on its smaller free plan.
+
+4. Publish the app over HTTPS:
+
+   ```powershell
+   npx --yes weeny-cloud ssh "weeny expose morrow-storefront 3001"
+   ```
+
+   Open the HTTPS URL printed by Weeny. Then set `APP_URL` to that exact HTTPS origin in the app's Environment settings so password-reset emails link back to the deployed app.
 
 Checkout remains a front-end demo. It does not charge cards or send payment details anywhere.
