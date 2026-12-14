@@ -301,6 +301,82 @@ app.post('/api/visits', authRequired, (req, res) => {
   res.status(201).json({ ok: true });
 });
 
+app.post('/api/orders', authRequired, (req, res) => {
+  if (req.user.role !== 'buyer') return res.status(403).json({ error: 'Only buyer accounts can place orders.' });
+
+  const customer = req.body.customer || {};
+  const customerName = String(customer.name || '').trim();
+  const customerEmail = normalizeEmail(customer.email);
+  const shippingAddress = String(customer.address || '').trim();
+  const city = String(customer.city || '').trim();
+  const postalCode = String(customer.postalCode || '').trim();
+  if (!customerName || customerName.length > 100) return res.status(400).json({ error: 'Enter a valid recipient name.' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) return res.status(400).json({ error: 'Enter a valid recipient email.' });
+  if (!shippingAddress || shippingAddress.length > 240) return res.status(400).json({ error: 'Enter a valid shipping address.' });
+  if (!city || city.length > 100) return res.status(400).json({ error: 'Enter a valid city.' });
+  if (!postalCode || postalCode.length > 20) return res.status(400).json({ error: 'Enter a valid postal code.' });
+  if (!Array.isArray(req.body.items) || req.body.items.length === 0 || req.body.items.length > 50) {
+    return res.status(400).json({ error: 'Your order must contain between 1 and 50 products.' });
+  }
+
+  const quantities = new Map();
+  for (const item of req.body.items) {
+    const productId = Number(item.productId);
+    const quantity = Number(item.quantity);
+    if (!Number.isSafeInteger(productId) || productId < 1 || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 99) {
+      return res.status(400).json({ error: 'One or more order items are invalid.' });
+    }
+    const updatedQuantity = (quantities.get(productId) || 0) + quantity;
+    if (updatedQuantity > 99) return res.status(400).json({ error: 'A product quantity cannot exceed 99.' });
+    quantities.set(productId, updatedQuantity);
+  }
+
+  const productIds = [...quantities.keys()];
+  const products = db.prepare(`SELECT id, name, price FROM products WHERE id IN (${productIds.map(() => '?').join(',')})`).all(...productIds);
+  if (products.length !== productIds.length) return res.status(400).json({ error: 'A product in your bag is no longer available. Refresh the storefront and try again.' });
+
+  const orderItems = products.map(product => ({
+    productId: product.id,
+    productName: product.name,
+    unitPriceCents: Math.round(product.price * 100),
+    quantity: quantities.get(product.id),
+  }));
+  const totalCents = orderItems.reduce((total, item) => total + item.unitPriceCents * item.quantity, 0);
+  let orderId;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const inserted = db.prepare(`INSERT INTO orders
+      (user_id, customer_name, customer_email, shipping_address, city, postal_code, total_cents, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(req.user.id, customerName, customerEmail, shippingAddress, city, postalCode, totalCents, nowIso());
+    orderId = Number(inserted.lastInsertRowid);
+    const addOrderItem = db.prepare(`INSERT INTO order_items
+      (order_id, product_id, product_name, unit_price_cents, quantity)
+      VALUES (?, ?, ?, ?, ?)`);
+    for (const item of orderItems) {
+      addOrderItem.run(orderId, item.productId, item.productName, item.unitPriceCents, item.quantity);
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+
+  res.status(201).json({
+    order: {
+      id: orderId,
+      total: totalCents / 100,
+      paymentStatus: 'demo_success',
+      items: orderItems.map(item => ({
+        productId: item.productId,
+        name: item.productName,
+        unitPrice: item.unitPriceCents / 100,
+        quantity: item.quantity,
+      })),
+    },
+  });
+});
+
 app.get('/api/products', (req, res) => {
   res.json(db.prepare('SELECT id, name, category, price, color, image, tag FROM products ORDER BY id ASC').all());
 });
@@ -357,6 +433,41 @@ app.get('/api/admin/buyers', authRequired, adminRequired, (req, res) => {
     ORDER BY last_visited_at DESC
   `).all();
   res.json(buyers);
+});
+
+app.get('/api/admin/orders', authRequired, adminRequired, (req, res) => {
+  const orderRows = db.prepare(`
+    SELECT o.id, u.name AS buyer_name, u.email AS buyer_email,
+      o.customer_name, o.customer_email, o.shipping_address, o.city, o.postal_code,
+      o.total_cents, o.payment_status, o.created_at
+    FROM orders o JOIN users u ON u.id = o.user_id
+    WHERE u.role = 'buyer'
+    ORDER BY o.created_at DESC, o.id DESC
+  `).all();
+  const itemRows = db.prepare(`
+    SELECT order_id, product_name, unit_price_cents, quantity
+    FROM order_items ORDER BY id ASC
+  `).all();
+  const itemsByOrder = new Map();
+  for (const item of itemRows) {
+    const items = itemsByOrder.get(item.order_id) || [];
+    items.push({ name: item.product_name, unit_price: item.unit_price_cents / 100, quantity: item.quantity });
+    itemsByOrder.set(item.order_id, items);
+  }
+  res.json(orderRows.map(order => ({
+    id: order.id,
+    buyer_name: order.buyer_name,
+    buyer_email: order.buyer_email,
+    customer_name: order.customer_name,
+    customer_email: order.customer_email,
+    shipping_address: order.shipping_address,
+    city: order.city,
+    postal_code: order.postal_code,
+    total: order.total_cents / 100,
+    payment_status: order.payment_status,
+    created_at: order.created_at,
+    items: itemsByOrder.get(order.id) || [],
+  })));
 });
 
 const apiErrorHandler = (error, req, res, next) => {

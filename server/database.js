@@ -47,6 +47,28 @@ db.exec(`
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     visited_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    customer_name TEXT NOT NULL,
+    customer_email TEXT NOT NULL,
+    shipping_address TEXT NOT NULL,
+    city TEXT NOT NULL,
+    postal_code TEXT NOT NULL,
+    total_cents INTEGER NOT NULL CHECK (total_cents >= 0),
+    payment_status TEXT NOT NULL DEFAULT 'demo_success' CHECK (payment_status = 'demo_success'),
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS orders_user_created ON orders(user_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS order_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    product_id INTEGER NOT NULL,
+    product_name TEXT NOT NULL,
+    unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents >= 0),
+    quantity INTEGER NOT NULL CHECK (quantity > 0)
+  );
+  CREATE INDEX IF NOT EXISTS order_items_order ON order_items(order_id);
 `);
 
 const productCount = db.prepare('SELECT COUNT(*) AS count FROM products').get().count;
