@@ -4,7 +4,9 @@ import { ArrowLeft, ArrowRight, Check, X } from 'lucide-react';
 export default function CheckoutModal({ total, onClose, onComplete }) {
   const [step, setStep] = useState('details');
   const [customer, setCustomer] = useState(null);
-  const [orderTotal] = useState(total);
+  const [orderTotal, setOrderTotal] = useState(total);
+  const [paymentError, setPaymentError] = useState('');
+  const [paying, setPaying] = useState(false);
 
   const continueToPayment = event => {
     event.preventDefault();
@@ -19,10 +21,19 @@ export default function CheckoutModal({ total, onClose, onComplete }) {
     setStep('payment');
   };
 
-  const completeDemoPayment = event => {
+  const completeDemoPayment = async event => {
     event.preventDefault();
-    onComplete();
-    setStep('success');
+    setPaymentError('');
+    setPaying(true);
+    try {
+      const order = await onComplete(customer);
+      if (order?.total != null) setOrderTotal(order.total);
+      setStep('success');
+    } catch (error) {
+      setPaymentError(error.message || 'Could not save your order. Please try again.');
+    } finally {
+      setPaying(false);
+    }
   };
 
   return (
@@ -65,13 +76,14 @@ export default function CheckoutModal({ total, onClose, onComplete }) {
             <span>{customer?.address}, {customer?.city} {customer?.postalCode}</span>
           </div>
           <p className="checkout-intro">Enter any sample card details to complete this demo.</p>
+          {paymentError && <p className="checkout-error" role="alert">{paymentError}</p>}
           <label>Name on card<input autoComplete="off" placeholder={customer?.name || 'Alex Morgan'} /></label>
           <label>Card number<input inputMode="numeric" autoComplete="off" placeholder="4242 4242 4242 4242" /></label>
           <div className="checkout-row">
             <label>Expiry date<input inputMode="numeric" autoComplete="off" placeholder="MM / YY" /></label>
             <label>Security code<input inputMode="numeric" autoComplete="off" placeholder="CVC" /></label>
           </div>
-          <button className="checkout-submit" type="submit">Pay ${orderTotal} <ArrowRight size={16}/></button>
+          <button className="checkout-submit" type="submit" disabled={paying}>{paying ? 'Saving order…' : <>Pay ${orderTotal} <ArrowRight size={16}/></>}</button>
           <p className="demo-note">This is a dummy payment. No charge will be made.</p>
           <button className="checkout-back" type="button" onClick={() => setStep('details')}><ArrowLeft size={14}/> Back to details</button>
         </form>}

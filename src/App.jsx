@@ -104,6 +104,17 @@ function App({ user, onLogout }) {
   const changeQty = (id, delta) => setCart(items => items.map(i => i.id === id ? {...i, qty: i.qty + delta} : i).filter(i => i.qty > 0));
   const toggleFavorite = id => setFavorites(f => f.includes(id) ? f.filter(x => x !== id) : [...f, id]);
   const startCheckout = () => { setCartOpen(false); setCheckoutOpen(true); };
+  const completeOrder = async customer => {
+    const result = await apiRequest('/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        customer,
+        items: cart.map(item => ({ productId: item.id, quantity: item.qty })),
+      }),
+    });
+    setCart([]);
+    return result.order;
+  };
 
   return <>
     <div className="announcement">A slower kind of shopping. <span>Complimentary shipping on orders over $75</span> <ArrowRight size={13}/></div>
@@ -142,7 +153,7 @@ function App({ user, onLogout }) {
     {!isSearchResults && <footer><a className="wordmark footer-mark" href="#top">morrow<span>®</span></a><span>Thoughtful things for everyday living.</span><span>© 2025 Morrow Studio</span></footer>}
 
     {cartOpen && <div className="drawer-backdrop" onClick={e => {if(e.target === e.currentTarget) setCartOpen(false)}}><aside className="cart-drawer"><div className="drawer-head"><div><span className="eyebrow">YOUR BAG</span><h2>A few good things <span>({cartCount})</span></h2></div><button className="icon-btn" onClick={() => setCartOpen(false)} aria-label="Close bag"><X size={20}/></button></div>{cart.length === 0 ? <div className="cart-empty"><ShoppingBag size={26}/><p>Your bag is waiting for something lovely.</p><button onClick={() => setCartOpen(false)}>Keep browsing <ArrowRight size={15}/></button></div> : <><div className="cart-items">{cart.map(item => <div className="cart-item" key={item.id}><img src={photo(item.image, 200)} alt=""/><div className="cart-item-info"><h3>{item.name}</h3><span>{item.color}</span><div className="quantity"><button onClick={() => changeQty(item.id, -1)} aria-label="Decrease quantity"><Minus size={13}/></button><span>{item.qty}</span><button onClick={() => changeQty(item.id, 1)} aria-label="Increase quantity"><Plus size={13}/></button></div></div><strong>${item.price * item.qty}</strong></div>)}</div><div className="cart-summary"><div><span>Subtotal</span><strong>${subtotal}</strong></div><div className="shipping-progress"><p>{shippingMessage}</p><div className="shipping-track" role="progressbar" aria-label="Progress toward complimentary shipping" aria-valuemin="0" aria-valuemax="75" aria-valuenow={Math.min(subtotal, 75)}><span style={{ width: `${shippingProgress}%` }} /></div></div><p>Shipping and taxes calculated at checkout.</p><button className="checkout" onClick={startCheckout}>Continue to checkout <ArrowRight size={16}/></button><span className="secure"><Check size={13}/> Thoughtfully packed, always.</span></div></>}</aside></div>}
-    {checkoutOpen && <CheckoutModal total={subtotal} onClose={() => setCheckoutOpen(false)} onComplete={() => setCart([])} />}
+    {checkoutOpen && <CheckoutModal total={subtotal} onClose={() => setCheckoutOpen(false)} onComplete={completeOrder} />}
     {toast && <div className="toast"><Check size={16}/>{toast}</div>}
   </>;
 }
