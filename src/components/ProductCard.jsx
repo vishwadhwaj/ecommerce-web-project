@@ -1,3 +1,4 @@
+import React from 'react';
 import { Heart, Plus } from 'lucide-react';
 import { photo } from '../data/products.js';
 
