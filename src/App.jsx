@@ -31,6 +31,17 @@ function App() {
     window.localStorage.setItem('morrow-favorites', JSON.stringify(favorites));
   }, [favorites]);
 
+  useEffect(() => {
+    const closeOverlays = event => {
+      if (event.key !== 'Escape') return;
+      setCartOpen(false);
+      setSearchOpen(false);
+      setMobileOpen(false);
+    };
+    window.addEventListener('keydown', closeOverlays);
+    return () => window.removeEventListener('keydown', closeOverlays);
+  }, []);
+
   const visible = useMemo(() => {
     const term = query.trim().toLowerCase();
     let list = products.filter(p =>
