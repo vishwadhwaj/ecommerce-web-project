@@ -76,7 +76,7 @@ function App() {
         <div className="toolbar"><div className="category-list">{categories.map(c => <button key={c} className={category === c ? 'active' : ''} aria-pressed={category === c} onClick={() => setCategory(c)}>{c}</button>)}</div><label className="sort-control"><SlidersHorizontal size={14}/><span>Sort</span><select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort products"><option>Featured</option><option>Price: low to high</option><option>Price: high to low</option></select><ChevronDown size={13}/></label></div>
         <p className="result-count" aria-live="polite">{visible.length} {visible.length === 1 ? 'piece' : 'pieces'}</p>
         <div className="product-grid">{visible.map((product, index) => <ProductCard key={product.id} product={product} index={index} isFavorite={favorites.includes(product.id)} onToggleFavorite={toggleFavorite} onAddToCart={addToCart} />)}</div>
-        {visible.length === 0 && <div className="empty-results">No pieces found. Try another search.</div>}
+        {visible.length === 0 && <div className="empty-results"><p>No pieces found. Try another search.</p>{query && <button onClick={() => setQuery('')}>Clear search</button>}</div>}
         <a className="text-link" href="#shop">Discover all pieces <ArrowRight size={15}/></a>
       </section>
 
