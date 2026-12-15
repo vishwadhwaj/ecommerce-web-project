@@ -29,15 +29,15 @@ The dev command starts both the API and Vite. Vite opens the storefront in your 
 
 ## Deploy free without a payment card
 
-The app can run as a Node.js web app on [Bonto](https://bonto.dev/hosting/nodejs). Its free tier requires no credit card and supports Node.js 22, 24, and 26, HTTPS subdomains, environment variables, and persistent storage. The free tier currently has 75 runtime hours per month, 512 MB RAM per app, and 256 MB storage; apps sleep when idle and pause if the monthly runtime limit is reached. Check [Bonto pricing](https://bonto.dev/pricing) before deploying because free-tier limits can change.
+The app can run on [noconfig](https://noconfig.app/hosting/node). Its free tier needs no credit card and supports Node.js, Express, SQLite, environment variables, and HTTPS project addresses. Free apps have 256 MB of runtime memory, receive 1 GB while installing/building, and sleep after five idle minutes. Check [noconfig's current plan limits](https://noconfig.app/pricing) before deploying.
 
-### 1. Create a Bonto Node.js app
+### 1. Create a Node.js project
 
-Create a free account at [Bonto](https://bonto.dev/), create a Node.js app, and connect or push the `vishwadhwaj/ecommerce-web-project` repository. Set Node.js 22 or newer; the API uses Node's built-in `node:sqlite` module. The `prestart` script builds the Vite frontend whenever Bonto starts the app.
+Create a free account at [noconfig](https://noconfig.app/) and import `vishwadhwaj/ecommerce-web-project` from GitHub (or import a ZIP). Use Node.js 22 or newer; the API uses Node's built-in `node:sqlite` module. The project `prestart` script builds the Vite frontend whenever the app starts.
 
-### 2. Set the app environment
+### 2. Set project secrets
 
-Add these values in Bonto's environment settings. Enter secret values directly in the dashboard; never commit them or put them in `VITE_*` variables.
+Add these values in noconfig's Secrets panel. Enter secret values there; never commit them or put them in `VITE_*` variables.
 
 | Variable | Value |
 | --- | --- |
@@ -51,15 +51,15 @@ Add these values in Bonto's environment settings. Enter secret values directly i
 | `SMTP_USER` | Your Google Workspace/Gmail address |
 | `SMTP_PASS` | A Google App Password |
 | `SMTP_FROM` | The sender address, normally the same as `SMTP_USER` |
-| `APP_URL` | The exact HTTPS URL Bonto assigns to the storefront (add after the first deploy) |
-| `APP_DATA_DIR` | Optional persistent, writable data folder if you want to choose the database location; by default the app uses `data/` beside the server code |
+| `APP_URL` | The exact HTTPS URL noconfig assigns to the storefront (add after the first deploy) |
+| `APP_DATA_DIR` | `.data` so SQLite is stored in noconfig's persistent data folder |
 
-The SQLite database contains user accounts, products, orders, reviews, and returns. Bonto advertises persistent storage across restarts and deploys; keep independent database backups for important data.
+The SQLite database contains user accounts, products, orders, reviews, and returns. noconfig documents `.data/` for SQLite and says that it survives restarts and sleep. Keep independent backups, and confirm database contents survive a code update before relying on the deployment for important buyer records.
 
 ### 3. Start the app
 
-Set Bonto's start script to `start`. The `prestart` script runs `npm run build` before `server/index.js` starts, and the server listens on Bonto's `PORT` environment variable.
+Set the runtime start command to `npm start`. The `prestart` script runs `npm run build` before `server/index.js` starts; the server listens on noconfig's `PORT` environment variable. After the first successful start, set `APP_URL` to the assigned HTTPS address and restart the app. Test buyer registration email delivery before relying on OTP verification or password resets; SMTP port 587 availability depends on the host's network policy.
 
-After the first successful start, copy the assigned HTTPS URL into `APP_URL` and restart the server. This is needed for password-reset links. Open the HTTPS site, register a buyer to check email verification, and sign in with the configured admin account to manage products. SMTP port 587 connectivity should be verified with a test email before relying on signup verification or password reset.
+Free apps sleep after five minutes without visitors and wake on the next visit, so the first request after inactivity may be slower.
 
 Checkout is a front-end demo. It does not charge cards or send payment details anywhere.
